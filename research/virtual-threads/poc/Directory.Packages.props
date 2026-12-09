@@ -1,0 +1,3 @@
+<Project>
+  <!-- Isolates the proof of concept from the repository root props, which pin the in-repo NetWasm build. -->
+</Project>

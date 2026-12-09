@@ -1,0 +1,126 @@
+namespace VirtualThreads;
+
+/// <summary>
+/// A re-entrant lock with a real owner <see cref="VThread"/> and a recursion count.
+///
+/// With nested execution the owner of a lock is always lower on the stack than any thread that blocks on it, and
+/// the owner cannot resume until the blocked thread returns. So entering a lock held by another thread always ends
+/// in <see cref="VDeadlockException"/> (or, if other work is runnable, runs it first and then deadlocks). That is
+/// expected and by design; a lock is only useful here to detect misuse and to keep re-entrancy semantics.
+/// </summary>
+public sealed class VLock
+{
+    private static readonly Func<object?, bool> s_isFree = static s => ((VLock)s!)._owner == null;
+
+    private VThread? _owner;
+    private int _count;
+
+    public VThread? Owner => _owner;
+
+    public int RecursionCount => _count;
+
+    public bool IsHeldByCurrentThread => _owner == VScheduler.Current;
+
+    public void Enter()
+    {
+        VThread cur = VScheduler.Current;
+        VThread? owner = _owner;
+        if (owner == null)
+        {
+            _owner = cur;
+            _count = 1;
+        }
+        else if (owner == cur)
+        {
+            _count++;
+        }
+        else
+        {
+            EnterContended(cur);
+        }
+    }
+
+    private void EnterContended(VThread cur)
+    {
+        VScheduler.BlockUntil(s_isFree, this, "VLock.Enter");
+        _owner = cur;
+        _count = 1;
+    }
+
+    /// <summary>Takes the lock if it is free or already owned by the current thread. Never blocks.</summary>
+    public bool TryEnter()
+    {
+        VThread cur = VScheduler.Current;
+        if (_owner == null)
+        {
+            _owner = cur;
+            _count = 1;
+            return true;
+        }
+        if (_owner == cur)
+        {
+            _count++;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Like <see cref="TryEnter()"/> but, for a non-zero timeout, runs other work first. No real time passes.</summary>
+    public bool TryEnter(int millisecondsTimeout)
+    {
+        if (TryEnter()) return true;
+        if (millisecondsTimeout == 0) return false;
+        if (millisecondsTimeout == -1) { Enter(); return true; }
+        if (!VScheduler.TryBlockUntil(s_isFree, this, "VLock.Enter")) return false;
+        _owner = VScheduler.Current;
+        _count = 1;
+        return true;
+    }
+
+    public void Exit()
+    {
+        if (_owner != VScheduler.Current) throw new SynchronizationLockException("The lock is not held by the current virtual thread.");
+        if (--_count == 0) _owner = null;
+    }
+
+    /// <summary>Releases the lock fully and returns the recursion count to restore with <see cref="EnterWithCount"/>.</summary>
+    internal int ReleaseFully()
+    {
+        if (_owner != VScheduler.Current) throw new SynchronizationLockException("The lock is not held by the current virtual thread.");
+        int count = _count;
+        _count = 0;
+        _owner = null;
+        return count;
+    }
+
+    internal void EnterWithCount(int count)
+    {
+        Enter();
+        _count = count;
+    }
+
+    /// <summary>Enters the lock and returns a scope that exits it on dispose: <c>using (l.EnterScope()) { ... }</c>.</summary>
+    public Scope EnterScope()
+    {
+        Enter();
+        return new Scope(this);
+    }
+
+    public ref struct Scope
+    {
+        private VLock? _lock;
+
+        internal Scope(VLock l) => _lock = l;
+
+        public void Dispose()
+        {
+            VLock? l = _lock;
+            if (l == null) return;
+            _lock = null;
+            l.Exit();
+        }
+    }
+
+    public override string ToString() =>
+        _owner == null ? "VLock free" : "VLock owner=" + _owner.Describe() + " count=" + _count;
+}

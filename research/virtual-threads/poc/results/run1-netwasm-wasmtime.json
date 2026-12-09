@@ -1,0 +1,182 @@
+﻿{
+    "platform":  "netwasm-wasmtime",
+    "runtime":  "NetWasm 0.16.1 wasi-wasm Wasm",
+    "results":  [
+                    {
+                        "scenario":  "call/empty",
+                        "group":  "call",
+                        "medianNsPerOp":  0.32412001503915366,
+                        "minNsPerOp":  0.3197366654090383,
+                        "maxNsPerOp":  0.339903535665971,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "lock/builtin-uncontended",
+                        "group":  "lock",
+                        "medianNsPerOp":  1.4569619884318954,
+                        "minNsPerOp":  1.4441102141609024,
+                        "maxNsPerOp":  1.5318561296548767,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "lock/system-threading-lock",
+                        "group":  "lock",
+                        "medianNsPerOp":  1.2282545414348354,
+                        "minNsPerOp":  1.2097359157059386,
+                        "maxNsPerOp":  1.27313201013406,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "lock/vlock-uncontended",
+                        "group":  "lock",
+                        "medianNsPerOp":  6.915178756655833,
+                        "minNsPerOp":  6.854828980738913,
+                        "maxNsPerOp":  7.033717822478549,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "lock/vmonitor-uncontended",
+                        "group":  "lock",
+                        "medianNsPerOp":  34.80427974947808,
+                        "minNsPerOp":  34.41045751633987,
+                        "maxNsPerOp":  35.26822990126939,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "semaphore/slim-uncontended",
+                        "group":  "semaphore",
+                        "medianNsPerOp":  9.751428571428571,
+                        "minNsPerOp":  9.711974361464504,
+                        "maxNsPerOp":  9.949706496865984,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "semaphore/slim-waitasync",
+                        "group":  "semaphore",
+                        "medianNsPerOp":  11.979204599904168,
+                        "minNsPerOp":  11.90939621293319,
+                        "maxNsPerOp":  12.095948234155781,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "semaphore/vsemaphore-uncontended",
+                        "group":  "semaphore",
+                        "medianNsPerOp":  1.3349749025471245,
+                        "minNsPerOp":  1.3202767288954609,
+                        "maxNsPerOp":  1.3496072662491903,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "async/await-completed",
+                        "group":  "async",
+                        "medianNsPerOp":  8.216843316079204,
+                        "minNsPerOp":  8.127086550182852,
+                        "maxNsPerOp":  8.276545559877514,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "async/task-yield",
+                        "group":  "async",
+                        "medianNsPerOp":  191.63460433033148,
+                        "minNsPerOp":  190.2716894977169,
+                        "maxNsPerOp":  192.33461538461538,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "start-join/task-run-await",
+                        "group":  "start-join",
+                        "medianNsPerOp":  464.06960556844547,
+                        "minNsPerOp":  457.99725274725273,
+                        "maxNsPerOp":  469.93327067669173,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "start-join/os-thread",
+                        "group":  "start-join",
+                        "medianNsPerOp":  null,
+                        "minNsPerOp":  null,
+                        "maxNsPerOp":  null,
+                        "error":  "PlatformNotSupportedException: Thread creation is not supported on this NetWasm platform."
+                    },
+                    {
+                        "scenario":  "start-join/vthread",
+                        "group":  "start-join",
+                        "medianNsPerOp":  108.68807738289317,
+                        "minNsPerOp":  106.47572402044293,
+                        "maxNsPerOp":  123.64737883283877,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "fork-join/task-run-whenall-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  559.9709497206704,
+                        "minNsPerOp":  550.4675824175824,
+                        "maxNsPerOp":  605.7584337349398,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "fork-join/task-run-result-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  1275.80546875,
+                        "minNsPerOp":  266.7584,
+                        "maxNsPerOp":  5089.690291262136,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "fork-join/vtasks-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  320.94166666666666,
+                        "minNsPerOp":  229.42729357798166,
+                        "maxNsPerOp":  3782.3481751824816,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "handoff/tcs",
+                        "group":  "handoff",
+                        "medianNsPerOp":  514.7721193415638,
+                        "minNsPerOp":  508.1152869476892,
+                        "maxNsPerOp":  520.8537220197813,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "handoff/mres-slim",
+                        "group":  "handoff",
+                        "medianNsPerOp":  null,
+                        "minNsPerOp":  null,
+                        "maxNsPerOp":  null,
+                        "error":  "PlatformNotSupportedException: ManualResetEventSlim blocking waits are not supported on this NetWasm platform."
+                    },
+                    {
+                        "scenario":  "handoff/vmre",
+                        "group":  "handoff",
+                        "medianNsPerOp":  128.8311219889218,
+                        "minNsPerOp":  126.07803832576904,
+                        "maxNsPerOp":  130.74977121192313,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "waitpulse/one-way",
+                        "group":  "waitpulse",
+                        "medianNsPerOp":  284.8356593563087,
+                        "minNsPerOp":  282.4006211180124,
+                        "maxNsPerOp":  290.6242371403662,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "nesting/chain-100",
+                        "group":  "nesting",
+                        "medianNsPerOp":  138.96234542170347,
+                        "minNsPerOp":  137.2841455044612,
+                        "maxNsPerOp":  139.4114779217161,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "nesting/chain-900",
+                        "group":  "nesting",
+                        "medianNsPerOp":  null,
+                        "minNsPerOp":  null,
+                        "maxNsPerOp":  null,
+                        "error":  "process crashed (exit code 3):     1: wasm trap: call stack exhausted"
+                    }
+                ]
+}
