@@ -36,5 +36,5 @@ if ($HostName -in 'wasmtime', 'both') {
     Write-Host '== host: wasmtime'
     $wasm = Join-Path $publish 'Harness.NetWasm.wasm'
     Invoke-HarnessGroups -Platform 'netwasm-wasmtime' -Out (Join-Path $PSScriptRoot "results\netwasm-wasmtime$suffix.json") -Filter $Filter `
-        -Command { param($extra) & wasmtime run --dir "$publish::/netwasm-sidecars" $wasm @extra }
+        -Command { param($extra) & wasmtime run -W max-wasm-stack=2097152 --dir "$publish::/netwasm-sidecars" $wasm @extra }
 }
