@@ -123,6 +123,12 @@ public static class VScheduler
     /// <summary>Drops queued items without running them. Diagnostics only.</summary>
     internal static void ClearQueue()
     {
+        // Dropped items go back to "not started", so a later join on one fails cleanly instead of touching the queue.
+        for (int i = 0; i < s_count; i++)
+        {
+            VWork? w = s_queue[(s_head + i) & (s_queue.Length - 1)];
+            if (w != null) w.State = VWork.StateNew;
+        }
         Array.Clear(s_queue);
         s_head = 0;
         s_count = 0;
@@ -162,6 +168,7 @@ public static class VScheduler
                 return t;
             }
         }
+        s_live = 0; // nothing left in the ring: whatever the counter said, nothing is runnable
         return null;
     }
 
@@ -191,19 +198,37 @@ public static class VScheduler
 
     private static readonly Func<object?, bool> s_callCondition = static s => ((Func<bool>)s!)();
 
-    internal static bool Block(Func<object?, bool> condition, object? state, string reason, bool throwOnDeadlock)
+    internal static bool Block(Func<object?, bool> condition, object? state, string reason, bool throwOnDeadlock) =>
+        Block(new DelegateCondition(condition, state), reason, throwOnDeadlock);
+
+    /// <summary>Blocks until the struct condition holds. The condition is a generic struct so the call is not a delegate call.</summary>
+    internal static void BlockUntil<T>(T condition, string reason) where T : struct, IVCondition
+    {
+        if (condition.IsTrue) return;
+        Block(condition, reason, true);
+    }
+
+    internal static bool TryBlockUntil<T>(T condition, string reason) where T : struct, IVCondition
+    {
+        if (condition.IsTrue) return true;
+        return Block(condition, reason, false);
+    }
+
+    internal static bool Block<T>(T condition, string reason, bool throwOnDeadlock) where T : struct, IVCondition
     {
         VThread cur = s_current;
+        string? outerReason = cur.WaitReason; // a task nested under this identity may block while it already waits
+        object? outerTarget = cur.WaitTarget;
         cur.WaitReason = reason;
-        cur.WaitTarget = state;
+        cur.WaitTarget = condition.Target;
         try
         {
             while (true)
             {
-                if (condition(state)) return true;
+                if (condition.IsTrue) return true;
                 if (s_live == 0)
                 {
-                    if (throwOnDeadlock) throw new VDeadlockException(DeadlockMessage(reason, state));
+                    if (throwOnDeadlock) throw new VDeadlockException(DeadlockMessage(reason, condition.Target));
                     return false;
                 }
                 if (s_depth >= s_maxNesting) throw new VNestingLimitException(NestingMessage());
@@ -213,9 +238,24 @@ public static class VScheduler
         }
         finally
         {
-            cur.WaitReason = null;
-            cur.WaitTarget = null;
+            cur.WaitReason = outerReason;
+            cur.WaitTarget = outerTarget;
         }
+    }
+
+    private readonly struct DelegateCondition : IVCondition
+    {
+        private readonly Func<object?, bool> _f;
+        private readonly object? _s;
+
+        public DelegateCondition(Func<object?, bool> f, object? s)
+        {
+            _f = f;
+            _s = s;
+        }
+
+        public bool IsTrue => _f(_s);
+        public object? Target => _s;
     }
 
     private static void RunNested(VWork item)

@@ -26,12 +26,11 @@ public static class VMonitor
         s_lastKey = null;
         s_lastState = null;
     }
-    private static readonly Func<object?, bool> s_isPulsed = static s => ((Waiter)s!).Pulsed;
 
     private static VMonitorState GetState(object obj)
     {
-        if (ReferenceEquals(obj, s_lastKey)) return s_lastState!;
         ArgumentNullException.ThrowIfNull(obj);
+        if (ReferenceEquals(obj, s_lastKey)) return s_lastState!;
         VMonitorState st;
         if (obj is IVLockable lockable) st = lockable.MonitorState ??= new VMonitorState();
         else st = s_states.GetValue(obj, s_create);
@@ -62,74 +61,95 @@ public static class VMonitor
         VMonitorState st = GetState(obj);
         VLock l = st.Lock;
         if (!l.IsHeldByCurrentThread) throw new SynchronizationLockException("Wait requires the monitor to be held.");
+        if (millisecondsTimeout == 0) return false; // a zero timeout only looks: nothing can pulse meanwhile
 
-        var waiter = new Waiter();
-        (st.Waiters ??= new Queue<Waiter>()).Enqueue(waiter);
+        // A waiter is just a ticket number: no object per wait. A pulse hands out the lowest unclaimed ticket.
+        var cond = new PulseCondition(st, st.WaitTail++);
         int count = l.ReleaseFully();
         bool pulsed;
         try
         {
             if (millisecondsTimeout == -1)
             {
-                VScheduler.BlockUntil(s_isPulsed, waiter, "VMonitor.Wait");
+                VScheduler.BlockUntil(cond, "VMonitor.Wait");
                 pulsed = true;
             }
             else
             {
-                pulsed = VScheduler.TryBlockUntil(s_isPulsed, waiter, "VMonitor.Wait");
+                pulsed = VScheduler.TryBlockUntil(cond, "VMonitor.Wait");
             }
         }
         catch
         {
-            waiter.Cancelled = true;
+            st.Cancel(cond.Ticket);
+            l.EnterWithCount(count); // like Monitor.Wait, the caller still owns the lock when an exception arrives
             throw;
         }
-        finally
-        {
-            if (!waiter.Pulsed) waiter.Cancelled = true;
-        }
+        if (!pulsed) st.Cancel(cond.Ticket);
         l.EnterWithCount(count);
         return pulsed;
+    }
+
+    private readonly struct PulseCondition : IVCondition
+    {
+        private readonly VMonitorState _state;
+        public readonly int Ticket;
+
+        public PulseCondition(VMonitorState state, int ticket)
+        {
+            _state = state;
+            Ticket = ticket;
+        }
+
+        public bool IsTrue => _state.PulseHead - Ticket > 0;
+        public object? Target => _state;
     }
 
     public static void Pulse(object obj)
     {
         VMonitorState st = GetState(obj);
         if (!st.Lock.IsHeldByCurrentThread) throw new SynchronizationLockException("Pulse requires the monitor to be held.");
-        Queue<Waiter>? q = st.Waiters;
-        while (q != null && q.Count > 0)
-        {
-            Waiter w = q.Dequeue();
-            if (w.Cancelled) continue;
-            w.Pulsed = true;
-            return;
-        }
+        st.PulseOne();
     }
 
     public static void PulseAll(object obj)
     {
         VMonitorState st = GetState(obj);
         if (!st.Lock.IsHeldByCurrentThread) throw new SynchronizationLockException("PulseAll requires the monitor to be held.");
-        Queue<Waiter>? q = st.Waiters;
-        while (q != null && q.Count > 0)
-        {
-            Waiter w = q.Dequeue();
-            if (!w.Cancelled) w.Pulsed = true;
-        }
+        st.PulseAll();
     }
-}
-
-internal sealed class Waiter
-{
-    public bool Pulsed;
-    public bool Cancelled;
 }
 
 /// <summary>The lock and wait queue behind a <see cref="VMonitor"/> key.</summary>
 public sealed class VMonitorState
 {
     internal readonly VLock Lock = new VLock();
-    internal Queue<Waiter>? Waiters;
+
+    // Tickets: a waiter takes WaitTail++; it is pulsed once PulseHead has passed its ticket. Tickets of waiters that
+    // gave up (timeout, deadlock) are remembered so a pulse skips them.
+    internal int WaitTail;
+    internal int PulseHead;
+    private HashSet<int>? _cancelled;
+
+    internal void PulseOne()
+    {
+        while (PulseHead != WaitTail)
+        {
+            int t = PulseHead++;
+            if (_cancelled == null || !_cancelled.Remove(t)) return;
+        }
+    }
+
+    internal void PulseAll()
+    {
+        PulseHead = WaitTail;
+        _cancelled?.Clear();
+    }
+
+    internal void Cancel(int ticket)
+    {
+        if (ticket - PulseHead >= 0) (_cancelled ??= new HashSet<int>()).Add(ticket); // not pulsed yet
+    }
 
     public override string ToString() => Lock.ToString();
 }

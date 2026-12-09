@@ -1,0 +1,14 @@
+﻿{
+    "platform":  "netwasm-node",
+    "runtime":  "NetWasm 0.16.1 wasi-wasm Wasm",
+    "results":  [
+                    {
+                        "scenario":  "start-join/vthread",
+                        "group":  "start-join",
+                        "medianNsPerOp":  79.89646081329391,
+                        "minNsPerOp":  78.73106597386239,
+                        "maxNsPerOp":  85.67802705942799,
+                        "error":  null
+                    }
+                ]
+}

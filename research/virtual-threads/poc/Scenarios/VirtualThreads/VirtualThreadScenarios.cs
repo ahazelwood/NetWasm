@@ -17,6 +17,7 @@ public static class VirtualThreadScenarios
         new Case("start-join/vthread", 100, null, StartJoin),
         new Case("fork-join/vtasks-1000", 1000, null, ForkJoin),
         new Case("fork-join/vfork-1000", 1000, null, VForkJoin),
+        new Case("fork-join/vfuture-1000", 1000, null, VFutureJoin),
         new Case("handoff/vmre", 100, null, HandoffMre),
         new Case("waitpulse/one-way", 100, null, WaitPulseOneWay),
         // Each level is a nested run: ~1 KB of stack per level on desktop; chain-900 needs roughly 1 MB.
@@ -148,6 +149,17 @@ public static class VirtualThreadScenarios
         int sum = 0;
         for (int i = 0; i < tasks.Length; i++) sum += tasks[i].Result;
         if (sum != 1000) throw new InvalidOperationException("vfork sum was " + sum);
+    }
+
+    private static readonly VFuture<int>[] s_futures = new VFuture<int>[1000];
+
+    private static void VFutureJoin()
+    {
+        var futures = s_futures;
+        for (int i = 0; i < futures.Length; i++) futures[i] = VTasks.ForkOnce(s_one);
+        int sum = 0;
+        for (int i = 0; i < futures.Length; i++) sum += futures[i].Result;
+        if (sum != 1000) throw new InvalidOperationException("vfuture sum was " + sum);
     }
 
     private static readonly Action<object?> s_setEvent = static e => ((VManualResetEvent)e!).Set();

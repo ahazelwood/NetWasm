@@ -13,7 +13,14 @@ namespace VirtualThreads;
 /// </summary>
 public static class VTasks
 {
-    private static readonly Func<object?, bool> s_isCompleted = static s => ((Task)s!).IsCompleted;
+    private readonly struct TaskCompletedCondition : IVCondition
+    {
+        private readonly Task _t;
+        public TaskCompletedCondition(Task t) => _t = t;
+        public bool IsTrue => _t.IsCompleted;
+        public object? Target => _t;
+    }
+
 
     private static readonly Action<object?> s_invokeAction = static s => ((Action)((VThread)s!).TaskFunction!)();
 
@@ -26,8 +33,8 @@ public static class VTasks
     private static void Await(Task task, string reason)
     {
         if (task.IsCompleted) return;
-        if (VScheduler.TargetedJoin && task.AsyncState is VThread item) VScheduler.RunNow(item);
-        if (!task.IsCompleted) VScheduler.BlockUntil(s_isCompleted, task, reason);
+        if (VScheduler.TargetedJoin && task.AsyncState is VThread item && item.IsItemOf(task)) VScheduler.RunNow(item);
+        if (!task.IsCompleted) VScheduler.BlockUntil(new TaskCompletedCondition(task), reason);
     }
 
     /// <summary>Forks <paramref name="function"/> lazily; see <see cref="VTask"/> for exactly what that changes.</summary>
@@ -35,6 +42,16 @@ public static class VTasks
     {
         ArgumentNullException.ThrowIfNull(function);
         return new VTask<T>(function);
+    }
+
+    /// <summary>
+    /// Like <see cref="Fork{T}(Func{T})"/> but returns a struct handle backed by a pooled task: no allocation per fork,
+    /// at the price that the handle can be joined only once (see <see cref="VFuture{T}"/>).
+    /// </summary>
+    public static VFuture<T> ForkOnce<T>(Func<T> function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        return new VFuture<T>(VTaskPool<T>.Rent(function));
     }
 
     /// <summary>Forks <paramref name="action"/> lazily; see <see cref="VTask"/>.</summary>

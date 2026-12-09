@@ -1,0 +1,422 @@
+﻿{
+    "platform":  "netwasm-node",
+    "runtime":  "NetWasm 0.16.1 wasi-wasm Wasm",
+    "results":  [
+                    {
+                        "scenario":  "call/empty",
+                        "group":  "call",
+                        "medianNsPerOp":  1.5835975233178672,
+                        "minNsPerOp":  1.5335940375414059,
+                        "maxNsPerOp":  1.7502669117003589,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "lock/builtin-uncontended",
+                        "group":  "lock",
+                        "medianNsPerOp":  2.2731593662628145,
+                        "minNsPerOp":  2.2284679665738163,
+                        "maxNsPerOp":  2.362719432959244,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "lock/system-threading-lock",
+                        "group":  "lock",
+                        "medianNsPerOp":  4.382821467688937,
+                        "minNsPerOp":  4.323536532641591,
+                        "maxNsPerOp":  5.137683020806576,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "semaphore/slim-uncontended",
+                        "group":  "semaphore",
+                        "medianNsPerOp":  10.299402677651905,
+                        "minNsPerOp":  10.000189981001899,
+                        "maxNsPerOp":  10.501806153523049,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "semaphore/slim-waitasync",
+                        "group":  "semaphore",
+                        "medianNsPerOp":  11.503588681849552,
+                        "minNsPerOp":  11.355115249233565,
+                        "maxNsPerOp":  12.186826712161833,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "async/await-completed",
+                        "group":  "async",
+                        "medianNsPerOp":  13.043035993740219,
+                        "minNsPerOp":  12.867949047864128,
+                        "maxNsPerOp":  13.34886545648692,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "async/task-yield",
+                        "group":  "async",
+                        "medianNsPerOp":  206.5188932479868,
+                        "minNsPerOp":  197.73270067220244,
+                        "maxNsPerOp":  215.3341935483871,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "start-join/task-run-await",
+                        "group":  "start-join",
+                        "medianNsPerOp":  439.48374340949033,
+                        "minNsPerOp":  434.3947025618758,
+                        "maxNsPerOp":  491.4997542997543,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "fork-join/task-run-whenall-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  500.9335,
+                        "minNsPerOp":  488.2209756097561,
+                        "maxNsPerOp":  536.424064171123,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "handoff/tcs",
+                        "group":  "handoff",
+                        "medianNsPerOp":  515.658762886598,
+                        "minNsPerOp":  503.0543259557344,
+                        "maxNsPerOp":  566.5118912797282,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "start-join/os-thread",
+                        "group":  "start-join",
+                        "medianNsPerOp":  null,
+                        "minNsPerOp":  null,
+                        "maxNsPerOp":  null,
+                        "error":  "PlatformNotSupportedException: Thread creation is not supported on this NetWasm platform."
+                    },
+                    {
+                        "scenario":  "fork-join/task-run-result-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  930.9231481481481,
+                        "minNsPerOp":  637.0651898734177,
+                        "maxNsPerOp":  16639.96,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "handoff/mres-slim",
+                        "group":  "handoff",
+                        "medianNsPerOp":  null,
+                        "minNsPerOp":  null,
+                        "maxNsPerOp":  null,
+                        "error":  "PlatformNotSupportedException: ManualResetEventSlim blocking waits are not supported on this NetWasm platform."
+                    },
+                    {
+                        "scenario":  "lock/vlock-uncontended",
+                        "group":  "lock",
+                        "medianNsPerOp":  5.774437001963276,
+                        "minNsPerOp":  5.716990624285388,
+                        "maxNsPerOp":  6.395395536228177,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "lock/vmonitor-uncontended",
+                        "group":  "lock",
+                        "medianNsPerOp":  13.874125971143174,
+                        "minNsPerOp":  13.715414152495885,
+                        "maxNsPerOp":  14.411635265353086,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "lock/vmonitor-lockable",
+                        "group":  "lock",
+                        "medianNsPerOp":  13.274648261215821,
+                        "minNsPerOp":  12.992750422242432,
+                        "maxNsPerOp":  13.732266922971304,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "lock/vmonitor-lockable-alternating",
+                        "group":  "lock",
+                        "medianNsPerOp":  17.28772687986171,
+                        "minNsPerOp":  17.240906740217206,
+                        "maxNsPerOp":  17.41240863209189,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "lock/vmonitor-lockable-alternating",
+                        "group":  "lock",
+                        "medianNsPerOp":  13.449166218396988,
+                        "minNsPerOp":  13.207488114104596,
+                        "maxNsPerOp":  17.27411053540587,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "semaphore/vsemaphore-uncontended",
+                        "group":  "semaphore",
+                        "medianNsPerOp":  3.91464025679167,
+                        "minNsPerOp":  3.8841994872989978,
+                        "maxNsPerOp":  4.158947806196714,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "start-join/vthread",
+                        "group":  "start-join",
+                        "medianNsPerOp":  79.07304925290536,
+                        "minNsPerOp":  77.47122162832133,
+                        "maxNsPerOp":  85.49042571379724,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "fork-join/vtasks-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  233.72242990654206,
+                        "minNsPerOp":  230.4315668202765,
+                        "maxNsPerOp":  278.9058495821727,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "fork-join/vfork-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  65.29862924281984,
+                        "minNsPerOp":  64.26576750160565,
+                        "maxNsPerOp":  70.78202406227884,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "fork-join/vfuture-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  55.65297718419588,
+                        "minNsPerOp":  54.02580993520518,
+                        "maxNsPerOp":  60.609575757575755,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "handoff/vmre",
+                        "group":  "handoff",
+                        "medianNsPerOp":  90.20366194642374,
+                        "minNsPerOp":  88.3488824101069,
+                        "maxNsPerOp":  94.64379672565535,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "waitpulse/one-way",
+                        "group":  "waitpulse",
+                        "medianNsPerOp":  165.9878838174274,
+                        "minNsPerOp":  161.19487427466152,
+                        "maxNsPerOp":  170.97829059829058,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "nesting/chain-100",
+                        "group":  "nesting",
+                        "medianNsPerOp":  115.8653690186537,
+                        "minNsPerOp":  114.35666094911377,
+                        "maxNsPerOp":  126.25350334553718,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "nesting/chain-900",
+                        "group":  "nesting",
+                        "medianNsPerOp":  105.72904112485463,
+                        "minNsPerOp":  104.37642149191446,
+                        "maxNsPerOp":  129.36761091708706,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/vthread-alloc",
+                        "group":  "diag",
+                        "medianNsPerOp":  22.154054054054054,
+                        "minNsPerOp":  21.557210605733996,
+                        "maxNsPerOp":  24.93443031662927,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/ec-capture-default",
+                        "group":  "diag",
+                        "medianNsPerOp":  2.027478052835391,
+                        "minNsPerOp":  1.97249990137678,
+                        "maxNsPerOp":  2.1415315759042337,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/ec-capture-asynclocal",
+                        "group":  "diag",
+                        "medianNsPerOp":  1.9597311754217528,
+                        "minNsPerOp":  1.890472229573897,
+                        "maxNsPerOp":  2.041565441071392,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/ec-run-noop-default",
+                        "group":  "diag",
+                        "medianNsPerOp":  16.374279633267847,
+                        "minNsPerOp":  16.14311541565779,
+                        "maxNsPerOp":  16.903769438810006,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/ec-run-noop-asynclocal",
+                        "group":  "diag",
+                        "medianNsPerOp":  29.703564003564004,
+                        "minNsPerOp":  27.29372270742358,
+                        "maxNsPerOp":  32.78613569321534,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/enqueue-dequeue",
+                        "group":  "diag",
+                        "medianNsPerOp":  9.26223951097527,
+                        "minNsPerOp":  9.19237981432117,
+                        "maxNsPerOp":  9.892650113760016,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/blockuntil-true",
+                        "group":  "diag",
+                        "medianNsPerOp":  2.6887747694458635,
+                        "minNsPerOp":  2.6223233250295004,
+                        "maxNsPerOp":  2.9222874842932702,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/block-entry-true",
+                        "group":  "diag",
+                        "medianNsPerOp":  7.5740760375643745,
+                        "minNsPerOp":  7.4265409178672215,
+                        "maxNsPerOp":  8.411042893187552,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/vthread-start-only",
+                        "group":  "diag",
+                        "medianNsPerOp":  35.34363957597173,
+                        "minNsPerOp":  34.145066575623076,
+                        "maxNsPerOp":  36.42083029861617,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/start-rununtilidle",
+                        "group":  "diag",
+                        "medianNsPerOp":  57.131296402055966,
+                        "minNsPerOp":  55.98780078343593,
+                        "maxNsPerOp":  57.64028818443804,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/task-startnew-queued",
+                        "group":  "diag",
+                        "medianNsPerOp":  100.42871485943775,
+                        "minNsPerOp":  97.33686770428015,
+                        "maxNsPerOp":  119.11107142857144,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/task-startnew-execute",
+                        "group":  "diag",
+                        "medianNsPerOp":  219.45833333333334,
+                        "minNsPerOp":  209.68427672955974,
+                        "maxNsPerOp":  269.8983827493261,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/task-result-completed",
+                        "group":  "diag",
+                        "medianNsPerOp":  3.2255225132241003,
+                        "minNsPerOp":  3.0946124090979423,
+                        "maxNsPerOp":  3.7950286516640737,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/cwt-lookup",
+                        "group":  "diag",
+                        "medianNsPerOp":  9.135967476703819,
+                        "minNsPerOp":  9.011056046134438,
+                        "maxNsPerOp":  10.014890847186061,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/delegate-invoke",
+                        "group":  "diag",
+                        "medianNsPerOp":  3.053396842844493,
+                        "minNsPerOp":  3.0450033493697095,
+                        "maxNsPerOp":  3.4007243419710265,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-obj-2f",
+                        "group":  "diag",
+                        "medianNsPerOp":  18.952187085779208,
+                        "minNsPerOp":  18.38665195808053,
+                        "maxNsPerOp":  19.412849378881987,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-obj-8f",
+                        "group":  "diag",
+                        "medianNsPerOp":  20.36786150712831,
+                        "minNsPerOp":  19.997320535892822,
+                        "maxNsPerOp":  22.853953382084097,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-obj-16f",
+                        "group":  "diag",
+                        "medianNsPerOp":  21.166828855510897,
+                        "minNsPerOp":  19.89966175885396,
+                        "maxNsPerOp":  21.709398741046233,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-obj-32f",
+                        "group":  "diag",
+                        "medianNsPerOp":  21.325266524520256,
+                        "minNsPerOp":  20.718334369173398,
+                        "maxNsPerOp":  21.826931470973374,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-struct-array-16f",
+                        "group":  "diag",
+                        "medianNsPerOp":  2.1592304702681693,
+                        "minNsPerOp":  2.099834117251806,
+                        "maxNsPerOp":  2.413257722007722,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/monitor-wait-timeout",
+                        "group":  "diag",
+                        "medianNsPerOp":  48.405082284607936,
+                        "minNsPerOp":  41.83818485989126,
+                        "maxNsPerOp":  104.60662196144175,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/monitor-pulse-nowaiter",
+                        "group":  "diag",
+                        "medianNsPerOp":  5.048662156704362,
+                        "minNsPerOp":  5.000305,
+                        "maxNsPerOp":  5.434753314496849,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/pool-stack-rent-return",
+                        "group":  "diag",
+                        "medianNsPerOp":  4.417350589690358,
+                        "minNsPerOp":  4.39124401703772,
+                        "maxNsPerOp":  4.883319498022364,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/mre-alloc",
+                        "group":  "diag",
+                        "medianNsPerOp":  18.912745839636912,
+                        "minNsPerOp":  18.31639194139194,
+                        "maxNsPerOp":  19.848065092280216,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "lock/vmonitor-alternating",
+                        "group":  "lock",
+                        "medianNsPerOp":  26.512191889742912,
+                        "minNsPerOp":  26.193425877422733,
+                        "maxNsPerOp":  27.155932663589464,
+                        "error":  null
+                    }
+                ]
+}

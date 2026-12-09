@@ -1,0 +1,46 @@
+﻿{
+    "platform":  "netwasm-wasmtime",
+    "runtime":  "NetWasm 0.16.1 wasi-wasm Wasm",
+    "results":  [
+                    {
+                        "scenario":  "diag/alloc-obj-2f",
+                        "group":  "diag",
+                        "medianNsPerOp":  20.06272818455366,
+                        "minNsPerOp":  19.93634370015949,
+                        "maxNsPerOp":  20.229105987055018,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-obj-8f",
+                        "group":  "diag",
+                        "medianNsPerOp":  21.16520634920635,
+                        "minNsPerOp":  21.086443179422307,
+                        "maxNsPerOp":  21.964177465407424,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-obj-16f",
+                        "group":  "diag",
+                        "medianNsPerOp":  22.49370220422852,
+                        "minNsPerOp":  21.039335296592345,
+                        "maxNsPerOp":  23.12179842810911,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-obj-32f",
+                        "group":  "diag",
+                        "medianNsPerOp":  22.077064017660046,
+                        "minNsPerOp":  21.824596246180707,
+                        "maxNsPerOp":  22.45135802469136,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-struct-array-16f",
+                        "group":  "diag",
+                        "medianNsPerOp":  0.7391886697613909,
+                        "minNsPerOp":  0.7192675067610335,
+                        "maxNsPerOp":  0.7492383999280732,
+                        "error":  null
+                    }
+                ]
+}

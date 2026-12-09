@@ -14,7 +14,7 @@ public sealed class VTaskScheduler : TaskScheduler
 
     protected override void QueueTask(Task task)
     {
-        if (task.AsyncState is VThread item)
+        if (task.AsyncState is VThread { IsUnattachedTaskItem: true } item)
         {
             item.AttachTask(task, this);
             VScheduler.Enqueue(item);

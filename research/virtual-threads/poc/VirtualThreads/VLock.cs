@@ -10,7 +10,14 @@ namespace VirtualThreads;
 /// </summary>
 public sealed class VLock
 {
-    private static readonly Func<object?, bool> s_isFree = static s => ((VLock)s!)._owner == null;
+    private readonly struct IsFreeCondition : IVCondition
+    {
+        private readonly VLock _l;
+        public IsFreeCondition(VLock l) => _l = l;
+        public bool IsTrue => _l._owner == null || _l._owner.IsCompleted;
+        public object? Target => _l;
+    }
+
 
     private VThread? _owner;
     private int _count;
@@ -42,7 +49,15 @@ public sealed class VLock
 
     private void EnterContended(VThread cur)
     {
-        VScheduler.BlockUntil(s_isFree, this, "VLock.Enter");
+        // A lock whose owner has finished was abandoned (the thread ended without releasing it, for example on an
+        // exception inside Monitor.Wait). Real .NET would have crashed; here it is reclaimed.
+        if (_owner!.IsCompleted)
+        {
+            _owner = cur;
+            _count = 1;
+            return;
+        }
+        VScheduler.BlockUntil(new IsFreeCondition(this), "VLock.Enter");
         _owner = cur;
         _count = 1;
     }
@@ -62,6 +77,12 @@ public sealed class VLock
             _count++;
             return true;
         }
+        if (_owner!.IsCompleted)
+        {
+            _owner = cur;
+            _count = 1;
+            return true;
+        }
         return false;
     }
 
@@ -71,7 +92,7 @@ public sealed class VLock
         if (TryEnter()) return true;
         if (millisecondsTimeout == 0) return false;
         if (millisecondsTimeout == -1) { Enter(); return true; }
-        if (!VScheduler.TryBlockUntil(s_isFree, this, "VLock.Enter")) return false;
+        if (!VScheduler.TryBlockUntil(new IsFreeCondition(this), "VLock.Enter")) return false;
         _owner = VScheduler.Current;
         _count = 1;
         return true;

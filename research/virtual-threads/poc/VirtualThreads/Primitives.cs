@@ -3,7 +3,14 @@ namespace VirtualThreads;
 /// <summary>Virtual manual-reset event. <see cref="Wait()"/> runs other work nested until the event is set.</summary>
 public sealed class VManualResetEvent
 {
-    private static readonly Func<object?, bool> s_isSet = static s => ((VManualResetEvent)s!)._set;
+    private readonly struct IsSetCondition : IVCondition
+    {
+        private readonly VManualResetEvent _e;
+        public IsSetCondition(VManualResetEvent e) => _e = e;
+        public bool IsTrue => _e._set;
+        public object? Target => _e;
+    }
+
     private bool _set;
 
     public VManualResetEvent(bool initialState = false) => _set = initialState;
@@ -16,15 +23,16 @@ public sealed class VManualResetEvent
 
     public void Wait()
     {
-        if (!_set) VScheduler.BlockUntil(s_isSet, this, "VManualResetEvent.Wait");
+        if (!_set) VScheduler.BlockUntil(new IsSetCondition(this), "VManualResetEvent.Wait");
     }
 
     /// <summary>Returns false when still unset and nothing is runnable. No real time passes.</summary>
     public bool Wait(int millisecondsTimeout)
     {
         if (_set) return true;
+        if (millisecondsTimeout == 0) return false;
         if (millisecondsTimeout == -1) { Wait(); return true; }
-        return VScheduler.TryBlockUntil(s_isSet, this, "VManualResetEvent.Wait");
+        return VScheduler.TryBlockUntil(new IsSetCondition(this), "VManualResetEvent.Wait");
     }
 
     public override string ToString() => "VManualResetEvent " + (_set ? "set" : "unset");
@@ -33,7 +41,14 @@ public sealed class VManualResetEvent
 /// <summary>Virtual auto-reset event: a successful wait consumes the signal.</summary>
 public sealed class VAutoResetEvent
 {
-    private static readonly Func<object?, bool> s_isSet = static s => ((VAutoResetEvent)s!)._set;
+    private readonly struct IsSetCondition : IVCondition
+    {
+        private readonly VAutoResetEvent _e;
+        public IsSetCondition(VAutoResetEvent e) => _e = e;
+        public bool IsTrue => _e._set;
+        public object? Target => _e;
+    }
+
     private bool _set;
 
     public VAutoResetEvent(bool initialState = false) => _set = initialState;
@@ -46,7 +61,7 @@ public sealed class VAutoResetEvent
 
     public void Wait()
     {
-        if (!_set) VScheduler.BlockUntil(s_isSet, this, "VAutoResetEvent.Wait");
+        if (!_set) VScheduler.BlockUntil(new IsSetCondition(this), "VAutoResetEvent.Wait");
         _set = false;
     }
 
@@ -54,8 +69,9 @@ public sealed class VAutoResetEvent
     {
         if (!_set)
         {
-            if (millisecondsTimeout == -1) VScheduler.BlockUntil(s_isSet, this, "VAutoResetEvent.Wait");
-            else if (!VScheduler.TryBlockUntil(s_isSet, this, "VAutoResetEvent.Wait")) return false;
+            if (millisecondsTimeout == 0) return false;
+            if (millisecondsTimeout == -1) VScheduler.BlockUntil(new IsSetCondition(this), "VAutoResetEvent.Wait");
+            else if (!VScheduler.TryBlockUntil(new IsSetCondition(this), "VAutoResetEvent.Wait")) return false;
         }
         _set = false;
         return true;
@@ -67,7 +83,14 @@ public sealed class VAutoResetEvent
 /// <summary>Virtual counting semaphore. The uncontended path allocates nothing.</summary>
 public sealed class VSemaphore
 {
-    private static readonly Func<object?, bool> s_hasCount = static s => ((VSemaphore)s!)._count > 0;
+    private readonly struct HasCountCondition : IVCondition
+    {
+        private readonly VSemaphore _s;
+        public HasCountCondition(VSemaphore s) => _s = s;
+        public bool IsTrue => _s._count > 0;
+        public object? Target => _s;
+    }
+
     private int _count;
     private readonly int _max;
 
@@ -83,7 +106,7 @@ public sealed class VSemaphore
 
     public void Wait()
     {
-        if (_count == 0) VScheduler.BlockUntil(s_hasCount, this, "VSemaphore.Wait");
+        if (_count == 0) VScheduler.BlockUntil(new HasCountCondition(this), "VSemaphore.Wait");
         _count--;
     }
 
@@ -92,8 +115,9 @@ public sealed class VSemaphore
     {
         if (_count == 0)
         {
-            if (millisecondsTimeout == -1) VScheduler.BlockUntil(s_hasCount, this, "VSemaphore.Wait");
-            else if (!VScheduler.TryBlockUntil(s_hasCount, this, "VSemaphore.Wait")) return false;
+            if (millisecondsTimeout == 0) return false;
+            if (millisecondsTimeout == -1) VScheduler.BlockUntil(new HasCountCondition(this), "VSemaphore.Wait");
+            else if (!VScheduler.TryBlockUntil(new HasCountCondition(this), "VSemaphore.Wait")) return false;
         }
         _count--;
         return true;
@@ -115,7 +139,14 @@ public sealed class VSemaphore
 /// <summary>Virtual countdown event.</summary>
 public sealed class VCountdownEvent
 {
-    private static readonly Func<object?, bool> s_isZero = static s => ((VCountdownEvent)s!)._count == 0;
+    private readonly struct IsZeroCondition : IVCondition
+    {
+        private readonly VCountdownEvent _e;
+        public IsZeroCondition(VCountdownEvent e) => _e = e;
+        public bool IsTrue => _e._count == 0;
+        public object? Target => _e;
+    }
+
     private int _count;
 
     public VCountdownEvent(int initialCount)
@@ -148,14 +179,15 @@ public sealed class VCountdownEvent
 
     public void Wait()
     {
-        if (_count != 0) VScheduler.BlockUntil(s_isZero, this, "VCountdownEvent.Wait");
+        if (_count != 0) VScheduler.BlockUntil(new IsZeroCondition(this), "VCountdownEvent.Wait");
     }
 
     public bool Wait(int millisecondsTimeout)
     {
         if (_count == 0) return true;
+        if (millisecondsTimeout == 0) return false;
         if (millisecondsTimeout == -1) { Wait(); return true; }
-        return VScheduler.TryBlockUntil(s_isZero, this, "VCountdownEvent.Wait");
+        return VScheduler.TryBlockUntil(new IsZeroCondition(this), "VCountdownEvent.Wait");
     }
 
     public override string ToString() => "VCountdownEvent count=" + _count;

@@ -1,0 +1,14 @@
+﻿{
+    "platform":  "desktop",
+    "runtime":  ".NET 10.0.16 win-x64 X64",
+    "results":  [
+                    {
+                        "scenario":  "start-join/vthread",
+                        "group":  "start-join",
+                        "medianNsPerOp":  21.577223492858067,
+                        "minNsPerOp":  20.900409647619444,
+                        "maxNsPerOp":  60.42890809112333,
+                        "error":  null
+                    }
+                ]
+}

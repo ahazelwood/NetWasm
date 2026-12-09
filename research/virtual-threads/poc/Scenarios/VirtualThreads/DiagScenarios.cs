@@ -27,6 +27,15 @@ internal static class DiagScenarios
         new VirtualThreadScenarios.Case("diag/task-result-completed", N, SetupCompletedTask, TaskResultCompleted),
         new VirtualThreadScenarios.Case("diag/cwt-lookup", N, null, CwtLookup),
         new VirtualThreadScenarios.Case("diag/delegate-invoke", N, null, DelegateInvoke),
+        new VirtualThreadScenarios.Case("diag/alloc-obj-2f", N, null, Alloc2),
+        new VirtualThreadScenarios.Case("diag/alloc-obj-8f", N, null, Alloc8),
+        new VirtualThreadScenarios.Case("diag/alloc-obj-16f", N, null, Alloc16),
+        new VirtualThreadScenarios.Case("diag/alloc-obj-32f", N, null, Alloc32),
+        new VirtualThreadScenarios.Case("diag/alloc-struct-array-16f", N, null, AllocStructArr),
+        new VirtualThreadScenarios.Case("diag/monitor-wait-timeout", N, null, MonitorWaitTimeout),
+        new VirtualThreadScenarios.Case("diag/monitor-pulse-nowaiter", N, null, MonitorPulseEmpty),
+        new VirtualThreadScenarios.Case("diag/pool-stack-rent-return", N, null, PoolRentReturn),
+        new VirtualThreadScenarios.Case("diag/mre-alloc", N, null, MreAlloc),
         new VirtualThreadScenarios.Case("lock/vmonitor-alternating", N, null, VMonitorAlternating),
     ];
 
@@ -153,6 +162,53 @@ internal static class DiagScenarios
         int n = 0;
         for (int i = 0; i < N; i++) if (f(null)) n++;
         s_sink = n;
+    }
+
+    private sealed class O2 { public object? A, B; }
+    private sealed class O8 { public object? A, B, C, D, E, F, G, H; }
+    private sealed class O16 { public object? A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P; }
+    private sealed class O32 { public object? A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, A2, B2, C2, D2, E2, F2, G2, H2, I2, J2, K2, L2, M2, N2, O2, P2; }
+
+    private static void Alloc2() { object? l = null; for (int i = 0; i < N; i++) l = new O2(); GC.KeepAlive(l); }
+    private static void Alloc8() { object? l = null; for (int i = 0; i < N; i++) l = new O8(); GC.KeepAlive(l); }
+    private static void Alloc16() { object? l = null; for (int i = 0; i < N; i++) l = new O16(); GC.KeepAlive(l); }
+    private static void Alloc32() { object? l = null; for (int i = 0; i < N; i++) l = new O32(); GC.KeepAlive(l); }
+    private static void AllocStructArr() { var a = new (object?, object?, object?, object?, int, int, int, int)[N]; GC.KeepAlive(a); }
+
+    private static readonly Stack<O16> s_pool = new();
+    private static void PoolRentReturn()
+    {
+        if (s_pool.Count == 0) s_pool.Push(new O16());
+        for (int i = 0; i < N; i++)
+        {
+            O16 o = s_pool.Pop();
+            s_pool.Push(o);
+        }
+    }
+
+    private static readonly object s_waitKey = new object();
+
+    private static void MonitorWaitTimeout()
+    {
+        object k = s_waitKey;
+        VMonitor.Enter(k);
+        for (int i = 0; i < N; i++) VMonitor.Wait(k, 1);
+        VMonitor.Exit(k);
+    }
+
+    private static void MonitorPulseEmpty()
+    {
+        object k = s_waitKey;
+        VMonitor.Enter(k);
+        for (int i = 0; i < N; i++) VMonitor.Pulse(k);
+        VMonitor.Exit(k);
+    }
+
+    private static void MreAlloc()
+    {
+        object? l = null;
+        for (int i = 0; i < N; i++) l = new VManualResetEvent();
+        GC.KeepAlive(l);
     }
 
     private static readonly object s_keyA = new object(), s_keyB = new object();

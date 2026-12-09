@@ -8,7 +8,14 @@ public sealed class VThread : VWork
 {
     private static int s_nextId = 2;
 
-    private static readonly Func<object?, bool> s_isCompleted = static s => ((VThread)s!).IsCompleted;
+    private readonly struct IsCompletedCondition : IVCondition
+    {
+        private readonly VThread _t;
+        public IsCompletedCondition(VThread t) => _t = t;
+        public bool IsTrue => _t.State == VWork.StateCompleted;
+        public object? Target => _t;
+    }
+
 
     private static readonly ContextCallback s_runBody = static s => ((VThread)s!).RunBody();
 
@@ -69,6 +76,11 @@ public sealed class VThread : VWork
 
     internal object? TaskFunction => _taskFunction;
 
+    // True for an item made by VTasks.Run that has not been given its task yet.
+    internal bool IsUnattachedTaskItem => _taskFunction != null && _task == null && State == VWork.StateNew;
+
+    internal bool IsItemOf(Task task) => ReferenceEquals(_task, task);
+
     internal void AttachTask(Task task, VTaskScheduler scheduler)
     {
         _task = task;
@@ -113,13 +125,14 @@ public sealed class VThread : VWork
     public void Join()
     {
         if (State == VWork.StateNew) throw new InvalidOperationException("The virtual thread has not been started.");
-        if (State != VWork.StateCompleted)
-        {
-            if (State == VWork.StateQueued && VScheduler.TargetedJoin) VScheduler.RunNow(this);
-            if (State != VWork.StateCompleted) VScheduler.BlockUntil(s_isCompleted, this, "VThread.Join");
-        }
-        ThrowIfFaulted();
+        if (State == VWork.StateQueued && VScheduler.TargetedJoin) VScheduler.RunNow(this);
+        if (State != VWork.StateCompleted) JoinBlocking();
+        if (_exception != null) ThrowFaulted();
     }
+
+    // Kept out of line so the common path (run it directly, then return) stays small.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void JoinBlocking() => VScheduler.BlockUntil(new IsCompletedCondition(this), "VThread.Join");
 
     /// <summary>
     /// Join with a timeout. No real time passes: it returns false when the thread is unfinished and nothing is
@@ -130,16 +143,21 @@ public sealed class VThread : VWork
         if (millisecondsTimeout < -1) throw new ArgumentOutOfRangeException(nameof(millisecondsTimeout));
         if (millisecondsTimeout == -1) { Join(); return true; }
         if (State == VWork.StateNew) throw new InvalidOperationException("The virtual thread has not been started.");
+        if (millisecondsTimeout == 0 && State != VWork.StateCompleted) return false; // a zero timeout only looks
         if (State == VWork.StateQueued && VScheduler.TargetedJoin) VScheduler.RunNow(this);
-        if (State != VWork.StateCompleted && !VScheduler.TryBlockUntil(s_isCompleted, this, "VThread.Join")) return false;
+        if (State != VWork.StateCompleted && !VScheduler.TryBlockUntil(new IsCompletedCondition(this), "VThread.Join")) return false;
         ThrowIfFaulted();
         return true;
     }
 
     private void ThrowIfFaulted()
     {
-        if (_exception != null)
-            throw new VThreadException("Virtual thread " + Describe() + " ended with an unhandled exception: " + _exception.Message, _exception);
+        if (_exception != null) ThrowFaulted();
+    }
+
+    private void ThrowFaulted()
+    {
+        throw new VThreadException("Virtual thread " + Describe() + " ended with an unhandled exception: " + _exception.Message, _exception);
     }
 
     internal override void Execute()

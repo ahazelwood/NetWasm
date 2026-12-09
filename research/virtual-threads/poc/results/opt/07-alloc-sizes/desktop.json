@@ -1,0 +1,46 @@
+﻿{
+    "platform":  "desktop",
+    "runtime":  ".NET 10.0.16 win-x64 X64",
+    "results":  [
+                    {
+                        "scenario":  "diag/alloc-obj-2f",
+                        "group":  "diag",
+                        "medianNsPerOp":  1.5420577032799272,
+                        "minNsPerOp":  1.4876733115144303,
+                        "maxNsPerOp":  4.9361518337529,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-obj-8f",
+                        "group":  "diag",
+                        "medianNsPerOp":  2.6854077714224336,
+                        "minNsPerOp":  2.6103442875414373,
+                        "maxNsPerOp":  7.852516686297605,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-obj-16f",
+                        "group":  "diag",
+                        "medianNsPerOp":  4.242380790768709,
+                        "minNsPerOp":  4.138926368941683,
+                        "maxNsPerOp":  7.451862891207154,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-obj-32f",
+                        "group":  "diag",
+                        "medianNsPerOp":  7.813877168307548,
+                        "minNsPerOp":  7.234500470230775,
+                        "maxNsPerOp":  10.240870455709166,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "diag/alloc-struct-array-16f",
+                        "group":  "diag",
+                        "medianNsPerOp":  1.1185032324452497,
+                        "minNsPerOp":  1.1025921760606863,
+                        "maxNsPerOp":  1.1520685245561688,
+                        "error":  null
+                    }
+                ]
+}
