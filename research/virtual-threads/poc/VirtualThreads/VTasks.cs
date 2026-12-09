@@ -15,27 +15,56 @@ public static class VTasks
 {
     private static readonly Func<object?, bool> s_isCompleted = static s => ((Task)s!).IsCompleted;
 
+    private static readonly Action<object?> s_invokeAction = static s => ((Action)((VThread)s!).TaskFunction!)();
+
+    private static class Invoker<T>
+    {
+        public static readonly Func<object?, T> Call = static s => ((Func<T>)((VThread)s!).TaskFunction!)();
+    }
+
+    // A queued task is run directly rather than after everything queued before it (see VScheduler.TargetedJoin).
+    private static void Await(Task task, string reason)
+    {
+        if (task.IsCompleted) return;
+        if (VScheduler.TargetedJoin && task.AsyncState is VThread item) VScheduler.RunNow(item);
+        if (!task.IsCompleted) VScheduler.BlockUntil(s_isCompleted, task, reason);
+    }
+
+    /// <summary>Forks <paramref name="function"/> lazily; see <see cref="VTask"/> for exactly what that changes.</summary>
+    public static VTask<T> Fork<T>(Func<T> function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        return new VTask<T>(function);
+    }
+
+    /// <summary>Forks <paramref name="action"/> lazily; see <see cref="VTask"/>.</summary>
+    public static VTask Fork(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return new VActionTask(action);
+    }
+
     public static Task Run(Action action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        return Task.Factory.StartNew(action, CancellationToken.None, TaskCreationOptions.DenyChildAttach, VTaskScheduler.Instance);
+        return Task.Factory.StartNew(s_invokeAction, new VThread(action, true), CancellationToken.None, TaskCreationOptions.DenyChildAttach, VTaskScheduler.Instance);
     }
 
     public static Task<T> Run<T>(Func<T> function)
     {
         ArgumentNullException.ThrowIfNull(function);
-        return Task.Factory.StartNew(function, CancellationToken.None, TaskCreationOptions.DenyChildAttach, VTaskScheduler.Instance);
+        return Task.Factory.StartNew(Invoker<T>.Call, new VThread(function, true), CancellationToken.None, TaskCreationOptions.DenyChildAttach, VTaskScheduler.Instance);
     }
 
     public static void Wait(Task task)
     {
-        if (!task.IsCompleted) VScheduler.BlockUntil(s_isCompleted, task, "VTasks.Wait");
+        Await(task, "VTasks.Wait");
         task.GetAwaiter().GetResult();
     }
 
     public static T Result<T>(Task<T> task)
     {
-        if (!task.IsCompleted) VScheduler.BlockUntil(s_isCompleted, task, "VTasks.Result");
+        Await(task, "VTasks.Result");
         return task.GetAwaiter().GetResult();
     }
 
@@ -44,7 +73,7 @@ public static class VTasks
         for (int i = 0; i < tasks.Length; i++)
         {
             Task t = tasks[i];
-            if (!t.IsCompleted) VScheduler.BlockUntil(s_isCompleted, t, "VTasks.WaitAll");
+            Await(t, "VTasks.WaitAll");
         }
         for (int i = 0; i < tasks.Length; i++) tasks[i].GetAwaiter().GetResult();
     }

@@ -4,22 +4,21 @@ namespace VirtualThreads;
 /// A virtual thread. <see cref="Start"/> queues it; the body runs only when some thread blocks (for example in
 /// <see cref="Join()"/>) and the scheduler picks it, nested on top of that blocked thread's stack.
 /// </summary>
-public sealed class VThread
+public sealed class VThread : VWork
 {
-    private const int StateNew = 0, StateQueued = 1, StateRunning = 2, StateCompleted = 3;
-
     private static int s_nextId = 2;
 
     private static readonly Func<object?, bool> s_isCompleted = static s => ((VThread)s!).IsCompleted;
 
     private static readonly ContextCallback s_runBody = static s => ((VThread)s!).RunBody();
 
-    private readonly Delegate? _body;     // Action or Action<object?>; null for task items
-    private readonly Task? _task;
-    private readonly VTaskScheduler? _taskScheduler;
+    private Action? _action;
+    private Action<object?>? _actionArg;
+    private Delegate? _taskFunction;      // the function behind a VTasks.Run task
+    private Task? _task;
+    private VTaskScheduler? _taskScheduler;
     private object? _arg;
     private ExecutionContext? _context;
-    private int _state;
     private Exception? _exception;
     private string? _name;
     private readonly int _id;
@@ -30,21 +29,24 @@ public sealed class VThread
     public VThread(Action start)
     {
         ArgumentNullException.ThrowIfNull(start);
-        _body = start;
+        _action = start;
         _id = s_nextId++;
+        AsThread = this;
     }
 
     public VThread(Action<object?> start)
     {
         ArgumentNullException.ThrowIfNull(start);
-        _body = start;
+        _actionArg = start;
         _id = s_nextId++;
+        AsThread = this;
     }
 
     private VThread(int id)
     {
         _id = id;
-        _state = StateRunning;
+        State = VWork.StateRunning;
+        AsThread = this;
     }
 
     internal VThread(Task task, VTaskScheduler scheduler)
@@ -52,7 +54,26 @@ public sealed class VThread
         _task = task;
         _taskScheduler = scheduler;
         _id = s_nextId++;
-        _state = StateQueued;
+        State = VWork.StateQueued;
+        AsThread = this;
+    }
+
+    // A queue item for VTasks.Run: created before the task, passed to it as its state, and attached to it when the
+    // task scheduler queues the task. This lets VTasks.Wait find the item of a still-queued task.
+    internal VThread(Delegate taskFunction, bool forTask)
+    {
+        _taskFunction = taskFunction;
+        _id = s_nextId++;
+        AsThread = this;
+    }
+
+    internal object? TaskFunction => _taskFunction;
+
+    internal void AttachTask(Task task, VTaskScheduler scheduler)
+    {
+        _task = task;
+        _taskScheduler = scheduler;
+        State = VWork.StateQueued;
     }
 
     internal static VThread CreateRoot() => new VThread(1) { _name = "root" };
@@ -68,9 +89,7 @@ public sealed class VThread
     }
 
     /// <summary>True once started and not yet finished (queued or running).</summary>
-    public bool IsAlive => _state is StateQueued or StateRunning;
-
-    public bool IsCompleted => _state == StateCompleted;
+    public bool IsAlive => State is VWork.StateQueued or VWork.StateRunning;
 
     /// <summary>Queues the thread. The body does not run until a thread blocks and the scheduler picks it.</summary>
     public void Start() => StartCore(null);
@@ -80,10 +99,10 @@ public sealed class VThread
 
     private void StartCore(object? parameter)
     {
-        if (_state != StateNew) throw new InvalidOperationException("The virtual thread has already been started.");
+        if (State != VWork.StateNew) throw new InvalidOperationException("The virtual thread has already been started.");
         _arg = parameter;
         _context = ExecutionContext.Capture();
-        _state = StateQueued;
+        State = VWork.StateQueued;
         VScheduler.Enqueue(this);
     }
 
@@ -93,8 +112,12 @@ public sealed class VThread
     /// </summary>
     public void Join()
     {
-        if (_state == StateNew) throw new InvalidOperationException("The virtual thread has not been started.");
-        if (_state != StateCompleted) VScheduler.BlockUntil(s_isCompleted, this, "VThread.Join");
+        if (State == VWork.StateNew) throw new InvalidOperationException("The virtual thread has not been started.");
+        if (State != VWork.StateCompleted)
+        {
+            if (State == VWork.StateQueued && VScheduler.TargetedJoin) VScheduler.RunNow(this);
+            if (State != VWork.StateCompleted) VScheduler.BlockUntil(s_isCompleted, this, "VThread.Join");
+        }
         ThrowIfFaulted();
     }
 
@@ -106,8 +129,9 @@ public sealed class VThread
     {
         if (millisecondsTimeout < -1) throw new ArgumentOutOfRangeException(nameof(millisecondsTimeout));
         if (millisecondsTimeout == -1) { Join(); return true; }
-        if (_state == StateNew) throw new InvalidOperationException("The virtual thread has not been started.");
-        if (_state != StateCompleted && !VScheduler.TryBlockUntil(s_isCompleted, this, "VThread.Join")) return false;
+        if (State == VWork.StateNew) throw new InvalidOperationException("The virtual thread has not been started.");
+        if (State == VWork.StateQueued && VScheduler.TargetedJoin) VScheduler.RunNow(this);
+        if (State != VWork.StateCompleted && !VScheduler.TryBlockUntil(s_isCompleted, this, "VThread.Join")) return false;
         ThrowIfFaulted();
         return true;
     }
@@ -118,16 +142,7 @@ public sealed class VThread
             throw new VThreadException("Virtual thread " + Describe() + " ended with an unhandled exception: " + _exception.Message, _exception);
     }
 
-    internal bool TryMarkRunning()
-    {
-        if (_state != StateQueued) return false;
-        _state = StateRunning;
-        return true;
-    }
-
-    internal void MarkCompleted() => _state = StateCompleted;
-
-    internal void Execute()
+    internal override void Execute()
     {
         if (_task != null)
         {
@@ -136,7 +151,10 @@ public sealed class VThread
         }
         ExecutionContext? ec = _context;
         _context = null;
-        if (ec == null) RunBody();
+        // Skip the context switch when the context captured at Start is the one already current (reference-equal):
+        // nothing would change. Cost: AsyncLocal writes made by the body then stay visible to the thread that was
+        // blocked, instead of being undone when the body returns. Set ElideContextRun = false for the strict path.
+        if (ec == null || (VScheduler.ElideContextRun && ReferenceEquals(ec, ExecutionContext.Capture()))) RunBody();
         else ExecutionContext.Run(ec, s_runBody, this);
     }
 
@@ -144,8 +162,9 @@ public sealed class VThread
     {
         try
         {
-            if (_body is Action a) a();
-            else ((Action<object?>)_body!)(_arg);
+            Action? a = _action;
+            if (a != null) a();
+            else _actionArg!(_arg);
         }
         catch (Exception e)
         {

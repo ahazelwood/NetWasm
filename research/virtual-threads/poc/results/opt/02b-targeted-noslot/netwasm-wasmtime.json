@@ -1,0 +1,30 @@
+﻿{
+    "platform":  "netwasm-wasmtime",
+    "runtime":  "NetWasm 0.16.1 wasi-wasm Wasm",
+    "results":  [
+                    {
+                        "scenario":  "fork-join/task-run-whenall-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  559.6653631284917,
+                        "minNsPerOp":  553.3911602209945,
+                        "maxNsPerOp":  604.7921686746988,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "fork-join/task-run-result-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  1183.0042944785275,
+                        "minNsPerOp":  298.6689552238806,
+                        "maxNsPerOp":  55431.31428571429,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "fork-join/vtasks-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  262.5716535433071,
+                        "minNsPerOp":  258.9144702842377,
+                        "maxNsPerOp":  284.9467236467236,
+                        "error":  null
+                    }
+                ]
+}

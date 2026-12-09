@@ -5,4 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>VirtualThreads</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Scenarios" />
+    <InternalsVisibleTo Include="VirtualThreads.Tests" />
+  </ItemGroup>
 </Project>

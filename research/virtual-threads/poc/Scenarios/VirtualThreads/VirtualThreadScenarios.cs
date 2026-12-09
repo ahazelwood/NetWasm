@@ -5,13 +5,18 @@ namespace Scenarios;
 // Nested-execution virtual-thread cases. All run on the calling thread; nothing blocks for real.
 public static class VirtualThreadScenarios
 {
-    public static IScenario[] All =>
+    public static IScenario[] All => [.. Core, .. DiagScenarios.All];
+
+    private static IScenario[] Core =>
     [
         new Case("lock/vlock-uncontended", 1000, null, VLockUncontended),
         new Case("lock/vmonitor-uncontended", 1000, null, VMonitorUncontended),
+        new Case("lock/vmonitor-lockable", 1000, null, VMonitorLockable),
+        new Case("lock/vmonitor-lockable-alternating", 1000, null, VMonitorLockableAlternating),
         new Case("semaphore/vsemaphore-uncontended", 1000, null, VSemaphoreUncontended),
         new Case("start-join/vthread", 100, null, StartJoin),
         new Case("fork-join/vtasks-1000", 1000, null, ForkJoin),
+        new Case("fork-join/vfork-1000", 1000, null, VForkJoin),
         new Case("handoff/vmre", 100, null, HandoffMre),
         new Case("waitpulse/one-way", 100, null, WaitPulseOneWay),
         // Each level is a nested run: ~1 KB of stack per level on desktop; chain-900 needs roughly 1 MB.
@@ -19,7 +24,7 @@ public static class VirtualThreadScenarios
         new Case("nesting/chain-900", 900, () => Chain(900), () => Chain(900)),
     ];
 
-    private sealed class Case : IScenario
+    internal sealed class Case : IScenario
     {
         private readonly Action? _setup;
         private readonly Action _run;
@@ -74,6 +79,35 @@ public static class VirtualThreadScenarios
         }
     }
 
+    private sealed class LockableKey : IVLockable
+    {
+        public VMonitorState? MonitorState { get; set; }
+    }
+
+    private static readonly LockableKey s_lockA = new LockableKey(), s_lockB = new LockableKey();
+
+    private static void VMonitorLockable()
+    {
+        object key = s_lockA;
+        for (int i = 0; i < 1000; i++)
+        {
+            VMonitor.Enter(key);
+            VMonitor.Exit(key);
+        }
+    }
+
+    private static void VMonitorLockableAlternating()
+    {
+        object a = s_lockA, b = s_lockB;
+        for (int i = 0; i < 1000; i += 2)
+        {
+            VMonitor.Enter(a);
+            VMonitor.Exit(a);
+            VMonitor.Enter(b);
+            VMonitor.Exit(b);
+        }
+    }
+
     private static void VSemaphoreUncontended()
     {
         VSemaphore s = s_semaphore;
@@ -105,6 +139,15 @@ public static class VirtualThreadScenarios
         int sum = 0;
         for (int i = 0; i < tasks.Length; i++) sum += VTasks.Result(tasks[i]);
         if (sum != 1000) throw new InvalidOperationException("fork-join sum was " + sum);
+    }
+
+    private static void VForkJoin()
+    {
+        var tasks = new VTask<int>[1000];
+        for (int i = 0; i < tasks.Length; i++) tasks[i] = VTasks.Fork(s_one);
+        int sum = 0;
+        for (int i = 0; i < tasks.Length; i++) sum += tasks[i].Result;
+        if (sum != 1000) throw new InvalidOperationException("vfork sum was " + sum);
     }
 
     private static readonly Action<object?> s_setEvent = static e => ((VManualResetEvent)e!).Set();

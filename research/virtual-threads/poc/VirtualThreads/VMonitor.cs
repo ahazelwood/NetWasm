@@ -12,27 +12,32 @@ namespace VirtualThreads;
 /// </summary>
 public static class VMonitor
 {
-    private sealed class Waiter
-    {
-        public bool Pulsed;
-        public bool Cancelled;
-    }
+    private static readonly ConditionalWeakTable<object, VMonitorState> s_states = new();
+    private static readonly ConditionalWeakTable<object, VMonitorState>.CreateValueCallback s_create = static _ => new VMonitorState();
 
-    private sealed class State
-    {
-        public readonly VLock Lock = new VLock();
-        public Queue<Waiter>? Waiters;
-        public override string ToString() => Lock.ToString();
-    }
+    // One-entry cache in front of the table lookup. It holds the last key strongly, so that one object stays alive
+    // until another is used or <see cref="ClearCache"/> is called.
+    private static object? s_lastKey;
+    private static VMonitorState? s_lastState;
 
-    private static readonly ConditionalWeakTable<object, State> s_states = new();
-    private static readonly ConditionalWeakTable<object, State>.CreateValueCallback s_create = static _ => new State();
+    /// <summary>Forgets the cached last key, so it can be collected.</summary>
+    public static void ClearCache()
+    {
+        s_lastKey = null;
+        s_lastState = null;
+    }
     private static readonly Func<object?, bool> s_isPulsed = static s => ((Waiter)s!).Pulsed;
 
-    private static State GetState(object obj)
+    private static VMonitorState GetState(object obj)
     {
+        if (ReferenceEquals(obj, s_lastKey)) return s_lastState!;
         ArgumentNullException.ThrowIfNull(obj);
-        return s_states.GetValue(obj, s_create);
+        VMonitorState st;
+        if (obj is IVLockable lockable) st = lockable.MonitorState ??= new VMonitorState();
+        else st = s_states.GetValue(obj, s_create);
+        s_lastKey = obj;
+        s_lastState = st;
+        return st;
     }
 
     public static void Enter(object obj) => GetState(obj).Lock.Enter();
@@ -54,7 +59,7 @@ public static class VMonitor
     public static bool Wait(object obj, int millisecondsTimeout)
     {
         if (millisecondsTimeout < -1) throw new ArgumentOutOfRangeException(nameof(millisecondsTimeout));
-        State st = GetState(obj);
+        VMonitorState st = GetState(obj);
         VLock l = st.Lock;
         if (!l.IsHeldByCurrentThread) throw new SynchronizationLockException("Wait requires the monitor to be held.");
 
@@ -89,7 +94,7 @@ public static class VMonitor
 
     public static void Pulse(object obj)
     {
-        State st = GetState(obj);
+        VMonitorState st = GetState(obj);
         if (!st.Lock.IsHeldByCurrentThread) throw new SynchronizationLockException("Pulse requires the monitor to be held.");
         Queue<Waiter>? q = st.Waiters;
         while (q != null && q.Count > 0)
@@ -103,7 +108,7 @@ public static class VMonitor
 
     public static void PulseAll(object obj)
     {
-        State st = GetState(obj);
+        VMonitorState st = GetState(obj);
         if (!st.Lock.IsHeldByCurrentThread) throw new SynchronizationLockException("PulseAll requires the monitor to be held.");
         Queue<Waiter>? q = st.Waiters;
         while (q != null && q.Count > 0)
@@ -112,4 +117,28 @@ public static class VMonitor
             if (!w.Cancelled) w.Pulsed = true;
         }
     }
+}
+
+internal sealed class Waiter
+{
+    public bool Pulsed;
+    public bool Cancelled;
+}
+
+/// <summary>The lock and wait queue behind a <see cref="VMonitor"/> key.</summary>
+public sealed class VMonitorState
+{
+    internal readonly VLock Lock = new VLock();
+    internal Queue<Waiter>? Waiters;
+
+    public override string ToString() => Lock.ToString();
+}
+
+/// <summary>
+/// Implemented by a type that keeps its <see cref="VMonitor"/> state in a field, so <see cref="VMonitor"/> needs no
+/// table lookup for it: <c>public VMonitorState? MonitorState { get; set; }</c> (an auto property is enough).
+/// </summary>
+public interface IVLockable
+{
+    VMonitorState? MonitorState { get; set; }
 }

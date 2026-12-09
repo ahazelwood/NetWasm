@@ -21,13 +21,28 @@ public static class VScheduler
     private static int s_maxNesting = DefaultMaxNesting;
     private static int s_depth;
 
-    // FIFO ring buffer of runnable items.
-    private static VThread?[] s_queue = new VThread?[16];
+    // FIFO ring buffer of runnable items. A slot is null once its item has been run directly (a tombstone); the
+    // ring keeps s_count slots, s_live of them non-null. Slots are numbered: slot k is at (s_head + k - s_headSeq).
+    private static VWork?[] s_queue = new VWork?[16];
     private static int s_head;
     private static int s_count;
+    private static int s_live;
+    private static int s_headSeq;
 
     // Threads currently on the stack, bottom first. Index 0 is the root.
     private static VThread[] s_stack = new VThread[16];
+
+    /// <summary>
+    /// When true (default), a thread whose captured ExecutionContext is already current runs without an
+    /// ExecutionContext.Run: faster, but AsyncLocal writes made by its body are not undone afterwards.
+    /// </summary>
+    public static bool ElideContextRun { get; set; } = true;
+
+    /// <summary>
+    /// When true (default), joining a thread (or waiting on a task) that is still queued runs it directly instead of
+    /// running the queue in FIFO order until it comes up. Items ahead of it stay queued.
+    /// </summary>
+    public static bool TargetedJoin { get; set; } = true;
 
     /// <summary>The thread whose code is running now. The root thread (id 1) until something nested runs.</summary>
     public static VThread Current => s_current;
@@ -36,7 +51,7 @@ public static class VScheduler
     public static int NestingDepth => s_depth;
 
     /// <summary>Number of items queued and not yet started.</summary>
-    public static int PendingCount => s_count;
+    public static int PendingCount => s_live;
 
     /// <summary>Maximum nesting depth. Exceeding it throws <see cref="VNestingLimitException"/>. Default 1,000.</summary>
     public static int MaxNestingDepth
@@ -86,10 +101,10 @@ public static class VScheduler
     /// <summary>Runs queued work nested until the queue is empty. Useful to let fire-and-forget threads finish.</summary>
     public static void RunUntilIdle()
     {
-        while (s_count > 0)
+        while (s_live > 0)
         {
             if (s_depth >= s_maxNesting) throw new VNestingLimitException(NestingMessage());
-            VThread? t = Dequeue();
+            VWork? t = Dequeue();
             if (t != null) RunNested(t);
         }
     }
@@ -98,42 +113,85 @@ public static class VScheduler
     public static void Reset()
     {
         if (s_depth != 0) throw new InvalidOperationException("Reset called while work is nested.");
-        Array.Clear(s_queue);
-        s_head = 0;
-        s_count = 0;
+        ClearQueue();
         VThread.ResetIds();
         s_root = VThread.CreateRoot();
         s_current = s_root;
         s_maxNesting = DefaultMaxNesting;
     }
 
-    internal static void Enqueue(VThread t)
+    /// <summary>Drops queued items without running them. Diagnostics only.</summary>
+    internal static void ClearQueue()
+    {
+        Array.Clear(s_queue);
+        s_head = 0;
+        s_count = 0;
+        s_live = 0;
+        s_headSeq = 0;
+    }
+
+    internal static void Enqueue(VWork t)
     {
         if (s_count == s_queue.Length) Grow();
+        t.Seq = s_headSeq + s_count;
         s_queue[(s_head + s_count) & (s_queue.Length - 1)] = t;
         s_count++;
+        s_live++;
     }
 
     private static void Grow()
     {
-        var bigger = new VThread?[s_queue.Length * 2];
+        var bigger = new VWork?[s_queue.Length * 2];
         for (int i = 0; i < s_count; i++) bigger[i] = s_queue[(s_head + i) & (s_queue.Length - 1)];
         s_queue = bigger;
         s_head = 0;
     }
 
-    private static VThread? Dequeue()
+    internal static VWork? Dequeue()
     {
-        VThread? t = s_queue[s_head];
-        s_queue[s_head] = null;
-        s_head = (s_head + 1) & (s_queue.Length - 1);
-        s_count--;
-        return t;
+        while (s_count > 0)
+        {
+            VWork? t = s_queue[s_head];
+            s_queue[s_head] = null;
+            s_head = (s_head + 1) & (s_queue.Length - 1);
+            s_headSeq++;
+            s_count--;
+            if (t != null)
+            {
+                s_live--;
+                return t;
+            }
+        }
+        return null;
+    }
+
+    // Takes a queued item out of the queue: freed at either end, tombstoned in the middle.
+    private static void Remove(VWork item)
+    {
+        int mask = s_queue.Length - 1;
+        s_queue[(s_head + (item.Seq - s_headSeq)) & mask] = null;
+        s_live--;
+        while (s_count > 0 && s_queue[s_head] == null)
+        {
+            s_head = (s_head + 1) & mask;
+            s_headSeq++;
+            s_count--;
+        }
+        while (s_count > 0 && s_queue[(s_head + s_count - 1) & mask] == null) s_count--;
+    }
+
+    /// <summary>Runs a queued item right now, nested, ahead of the items queued before it.</summary>
+    internal static void RunNow(VWork item)
+    {
+        if (item.State != VWork.StateQueued) return;
+        if (s_depth >= s_maxNesting) throw new VNestingLimitException(NestingMessage());
+        Remove(item);
+        RunNested(item);
     }
 
     private static readonly Func<object?, bool> s_callCondition = static s => ((Func<bool>)s!)();
 
-    private static bool Block(Func<object?, bool> condition, object? state, string reason, bool throwOnDeadlock)
+    internal static bool Block(Func<object?, bool> condition, object? state, string reason, bool throwOnDeadlock)
     {
         VThread cur = s_current;
         cur.WaitReason = reason;
@@ -143,13 +201,13 @@ public static class VScheduler
             while (true)
             {
                 if (condition(state)) return true;
-                if (s_count == 0)
+                if (s_live == 0)
                 {
                     if (throwOnDeadlock) throw new VDeadlockException(DeadlockMessage(reason, state));
                     return false;
                 }
                 if (s_depth >= s_maxNesting) throw new VNestingLimitException(NestingMessage());
-                VThread? next = Dequeue();
+                VWork? next = Dequeue();
                 if (next != null) RunNested(next);
             }
         }
@@ -160,30 +218,27 @@ public static class VScheduler
         }
     }
 
-    private static void RunNested(VThread item)
+    private static void RunNested(VWork item)
     {
         if (!item.TryMarkRunning()) return; // an item never runs twice
         VThread prev = s_current;
+        VThread? thread = item.AsThread;
         if (s_depth + 1 >= s_stack.Length) Array.Resize(ref s_stack, s_stack.Length * 2);
         s_depth++;
-        s_stack[s_depth] = item;
-        s_current = item;
-        try
-        {
-            item.Execute();
-        }
-        finally
-        {
-            s_stack[s_depth] = null!;
-            s_depth--;
-            s_current = prev;
-            item.MarkCompleted();
-        }
+        s_stack[s_depth] = thread ?? prev;
+        if (thread != null) s_current = thread;
+        // Execute never throws: VThread bodies, VTask functions and TPL tasks all store their exceptions. So no
+        // try/finally is needed to keep the stack bookkeeping straight.
+        item.Execute();
+        s_stack[s_depth] = null!;
+        s_depth--;
+        s_current = prev;
+        item.MarkCompleted();
     }
 
     private static string NestingMessage() =>
         "Nesting limit of " + s_maxNesting + " reached while " + s_current.Describe() + " was blocked; "
-        + s_count + " item(s) still queued." + Environment.NewLine + Dump();
+        + s_live + " item(s) still queued." + Environment.NewLine + Dump();
 
     private static string DeadlockMessage(string reason, object? target)
     {
@@ -210,7 +265,7 @@ public static class VScheduler
                 if (t.WaitTarget != null) sb.Append(" (").Append(t.WaitTarget).Append(')');
             }
         }
-        sb.AppendLine().Append("Queued: ").Append(s_count);
+        sb.AppendLine().Append("Queued: ").Append(s_live);
         return sb.ToString();
     }
 }

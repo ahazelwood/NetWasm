@@ -11,7 +11,11 @@ public class VirtualThreadTests : IDisposable
 {
     public VirtualThreadTests() => VScheduler.Reset();
 
-    public void Dispose() => VScheduler.Reset();
+    public void Dispose()
+    {
+        VScheduler.TargetedJoin = true;
+        VScheduler.Reset();
+    }
 
     private static T Inner<T>(Exception e) where T : Exception
     {
@@ -50,6 +54,7 @@ public class VirtualThreadTests : IDisposable
     [Fact]
     public void StartDoesNotRunBodyAndJoinRunsInFifoOrder()
     {
+        VScheduler.TargetedJoin = false;
         var log = new List<int>();
         var threads = new VThread[3];
         for (int i = 0; i < 3; i++)
@@ -65,6 +70,62 @@ public class VirtualThreadTests : IDisposable
         Assert.False(threads[0].IsAlive);
         threads[0].Join();
         Assert.Equal(3, log.Count);
+    }
+
+    [Fact]
+    public void TargetedJoinRunsOnlyTheJoinedThreadAndLeavesTheRestQueued()
+    {
+        var log = new List<int>();
+        var threads = new VThread[4];
+        for (int i = 0; i < 4; i++)
+        {
+            int n = i;
+            threads[i] = new VThread(() => log.Add(n));
+            threads[i].Start();
+        }
+        threads[2].Join();
+        Assert.Equal(new[] { 2 }, log);
+        Assert.Equal(3, VScheduler.PendingCount);
+        threads[3].Join();
+        Assert.Equal(new[] { 2, 3 }, log);
+        Assert.Equal(2, VScheduler.PendingCount);
+        VScheduler.RunUntilIdle(); // skips the freed slots, runs 0 and 1 in order
+        Assert.Equal(new[] { 2, 3, 0, 1 }, log);
+        Assert.Equal(0, VScheduler.PendingCount);
+    }
+
+    [Fact]
+    public void TargetedWaitOnTaskRunsOnlyThatTask()
+    {
+        var log = new List<int>();
+        var tasks = new Task[3];
+        for (int i = 0; i < 3; i++)
+        {
+            int n = i;
+            tasks[i] = VTasks.Run(() => log.Add(n));
+        }
+        VTasks.Wait(tasks[2]);
+        Assert.Equal(new[] { 2 }, log);
+        VTasks.WaitAll(tasks);
+        Assert.Equal(new[] { 2, 0, 1 }, log);
+    }
+
+    [Fact]
+    public void QueueSurvivesManyDirectRunsAndMiddleRemovals()
+    {
+        var ran = new int[200];
+        var threads = new VThread[200];
+        for (int i = 0; i < 200; i++)
+        {
+            int n = i;
+            threads[i] = new VThread(() => ran[n]++);
+            threads[i].Start();
+        }
+        for (int i = 0; i < 200; i += 3) threads[i].Join();           // middle and head removals
+        for (int i = 199; i >= 0; i -= 7) threads[i].Join();          // tail removals
+        VScheduler.RunUntilIdle();
+        Assert.All(ran, c => Assert.Equal(1, c));
+        Assert.Equal(0, VScheduler.PendingCount);
     }
 
     [Fact]
@@ -303,6 +364,36 @@ public class VirtualThreadTests : IDisposable
         runner.Start();
         runner.Join();
         Assert.Null(failure);
-        Assert.Equal(9, VirtualThreadScenarios.All.Length);
+        Assert.True(VirtualThreadScenarios.All.Length >= 9);
+    }
+}
+
+public class ContextElisionTests : IDisposable
+{
+    public ContextElisionTests() => VScheduler.Reset();
+
+    public void Dispose()
+    {
+        VScheduler.ElideContextRun = true;
+        VScheduler.Reset();
+    }
+
+    [Fact]
+    public void AsyncLocalWriteIsUndoneOnlyOnTheStrictPath()
+    {
+        var local = new AsyncLocal<string?>();
+        local.Value = "root";
+
+        VScheduler.ElideContextRun = false;
+        var strict = new VThread(() => local.Value = "from-thread");
+        strict.Start();
+        strict.Join();
+        Assert.Equal("root", local.Value);
+
+        VScheduler.ElideContextRun = true;
+        var fast = new VThread(() => local.Value = "from-thread");
+        fast.Start();
+        fast.Join();
+        Assert.Equal("from-thread", local.Value); // documented cost of the fast path
     }
 }

@@ -12,7 +12,18 @@ public sealed class VTaskScheduler : TaskScheduler
 
     public override int MaximumConcurrencyLevel => 1;
 
-    protected override void QueueTask(Task task) => VScheduler.Enqueue(new VThread(task, this));
+    protected override void QueueTask(Task task)
+    {
+        if (task.AsyncState is VThread item)
+        {
+            item.AttachTask(task, this);
+            VScheduler.Enqueue(item);
+        }
+        else
+        {
+            VScheduler.Enqueue(new VThread(task, this));
+        }
+    }
 
     protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => false;
 
@@ -20,3 +31,4 @@ public sealed class VTaskScheduler : TaskScheduler
 
     internal void RunTask(Task task) => TryExecuteTask(task);
 }
+

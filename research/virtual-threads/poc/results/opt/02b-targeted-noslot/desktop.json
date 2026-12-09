@@ -1,0 +1,30 @@
+﻿{
+    "platform":  "desktop",
+    "runtime":  ".NET 10.0.16 win-x64 X64",
+    "results":  [
+                    {
+                        "scenario":  "fork-join/task-run-whenall-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  283.4966005665722,
+                        "minNsPerOp":  215.3789247311828,
+                        "maxNsPerOp":  340.08881355932203,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "fork-join/task-run-result-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  311.14565217391305,
+                        "minNsPerOp":  254.1540609137056,
+                        "maxNsPerOp":  360.43453237410074,
+                        "error":  null
+                    },
+                    {
+                        "scenario":  "fork-join/vtasks-1000",
+                        "group":  "fork-join",
+                        "medianNsPerOp":  55.09229074889868,
+                        "minNsPerOp":  50.91843177189409,
+                        "maxNsPerOp":  136.36253405994552,
+                        "error":  null
+                    }
+                ]
+}
