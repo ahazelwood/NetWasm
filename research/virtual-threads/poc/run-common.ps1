@@ -13,16 +13,17 @@ function Invoke-HarnessGroups {
     if ($Filter) { $listArgs += @('--filter', $Filter) }
     $names = @(& $Command $listArgs 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -and $_ -notmatch '^(NetWasm:|@@|platform:)' })
     if ($names.Count -eq 0) { throw 'no scenarios listed' }
-    # Group name is the part before the first slash, matching the catalog's names.
+    # Each scenario runs in its own process: a scenario that leaves a large or fragmented heap behind (NetWasm's
+    # collector does not move objects) must not slow the next one down, and a crash loses only that scenario.
     $groups = [ordered]@{}
-    foreach ($n in $names) { $g = $n.Split('/')[0]; if (-not $groups.Contains($g)) { $groups[$g] = @() }; $groups[$g] += $n }
+    foreach ($n in $names) { $g = $n; if (-not $groups.Contains($g)) { $groups[$g] = @() }; $groups[$g] += $n }
 
     $results = New-Object System.Collections.ArrayList
     foreach ($g in $groups.Keys) {
         Write-Host "== group '$g' ($($groups[$g].Count) scenarios)"
         $skip = @()
         while ($true) {
-            $args2 = @('--filter', "$g/")
+            $args2 = @('--filter', $g)
             if ($skip.Count -gt 0) { $args2 += @('--skip', ($skip -join ',')) }
             $lines = @(& $Command $args2 2>&1 | ForEach-Object { "$_" })
             $code = $global:LASTEXITCODE
@@ -41,7 +42,7 @@ function Invoke-HarnessGroups {
                 $detail = ($lines | Where-Object { $_ -match 'wasm trap|Stack overflow|StackOverflow|Fatal|unhandled|RangeError|exhausted' } | Select-Object -First 1)
                 if (-not $detail) { $detail = ($lines | Where-Object { $_ -notlike '@@*' } | Select-Object -Last 1) }
                 Write-Host "!! $current crashed (exit code $code): $detail"
-                [void]$results.Add([pscustomobject]@{ scenario = $current; group = $g; medianNsPerOp = $null; minNsPerOp = $null; maxNsPerOp = $null; error = "process crashed (exit code $code): $detail" })
+                [void]$results.Add([pscustomobject]@{ scenario = $current; group = $g.Split('/')[0]; medianNsPerOp = $null; minNsPerOp = $null; maxNsPerOp = $null; error = "process crashed (exit code $code): $detail" })
                 $skip += $current
                 continue
             }
@@ -49,7 +50,7 @@ function Invoke-HarnessGroups {
         }
         foreach ($n in $groups[$g]) {
             if ($skip -notcontains $n) {
-                [void]$results.Add([pscustomobject]@{ scenario = $n; group = $g; medianNsPerOp = $null; minNsPerOp = $null; maxNsPerOp = $null; error = "not run: the process for group '$g' exited (code $code) before reaching it" })
+                [void]$results.Add([pscustomobject]@{ scenario = $n; group = $g.Split('/')[0]; medianNsPerOp = $null; minNsPerOp = $null; maxNsPerOp = $null; error = "not run: the process for group '$g' exited (code $code) before reaching it" })
             }
         }
     }
