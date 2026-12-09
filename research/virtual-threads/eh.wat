@@ -1,0 +1,26 @@
+(module
+  (import "env" "block" (func $block))
+  (type $f (func))
+  (type $c (cont $f))
+  (tag $exn (param i32))
+  (tag $yield)
+  ;; JSPI: try_table around a suspending call; throw after resumption; catch in the same frame
+  (func (export "jspi_eh") (result i32)
+    (block $h (result i32)
+      (try_table (catch $exn $h)
+        (call $block)          ;; suspends here
+        (throw $exn (i32.const 42)))
+      (i32.const -1)))
+  ;; wasmfx: exception thrown inside a continuation after a suspend/resume propagates to the resumer
+  (func $body (suspend $yield) (throw $exn (i32.const 7)))
+  (elem declare func $body)
+  (func (export "fx_eh") (result i32) (local $k (ref null $c))
+    (block $h (result i32)
+      (try_table (catch $exn $h)
+        (block $y (result (ref $c))
+          (resume $c (on $yield $y) (cont.new $c (ref.func $body)))
+          (return (i32.const -2)))
+        (local.set $k)
+        (block $y2 (result (ref $c)) (resume $c (on $yield $y2) (local.get $k)) (return (i32.const -3))) (drop))
+      (i32.const -4)))
+)

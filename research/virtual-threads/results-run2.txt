@@ -1,0 +1,31 @@
+fast: fib(30) plain ms                               1.810
+fast: fib(30) poll-after-call ms                     1.831
+fast: fib(30) lowered: resume check + poll + cold spill ms 2.094
+fast: fib(30) blocking-capable, plain build ms       2.175
+fast: fib(30) blocking-capable, asyncify build ms    5.474
+fast: fib(30) in a wasmfx continuation ms            1.798
+fast: fib(30) under JSPI promising() ms              1.772
+fast: calls per fib(30)                              2692537.000
+switch: asyncify unwind+rewind, depth 1, ns/switch   29.846
+mem: asyncify saved bytes at depth 1                 32.000
+switch: asyncify unwind+rewind, depth 16, ns/switch  116.802
+mem: asyncify saved bytes at depth 16                272.000
+switch: asyncify unwind+rewind, depth 64, ns/switch  421.931
+mem: asyncify saved bytes at depth 64                1040.000
+switch: wasmfx suspend+resume, depth 1, 2 threads, ns/switch 72.165
+switch: wasmfx suspend+resume, depth 1, 1000 threads, ns/switch 114.103
+switch: wasmfx suspend+resume, depth 16, 2 threads, ns/switch 72.057
+switch: wasmfx suspend+resume, depth 16, 1000 threads, ns/switch 119.588
+switch: wasmfx suspend+resume, depth 64, 2 threads, ns/switch 71.678
+switch: wasmfx suspend+resume, depth 64, 1000 threads, ns/switch 132.464
+switch: JSPI suspend on resolved promise, depth 1, ns/switch 76.046
+switch: JSPI suspend on resolved promise, depth 16, ns/switch 76.221
+switch: JSPI suspend on resolved promise, depth 64, ns/switch 76.760
+call: JSPI Suspending import returning non-promise, ns/call 79.776
+call: ordinary JS import, ns/call                    2.352
+ref: JS await (microtask) ns/await                   17.675
+ref: JS generator yield ns/yield                     8.489
+mem: wasmfx parked continuation, depth 1, bytes each 4374.528
+mem: wasmfx parked continuation, depth 64, bytes each 8442.675
+mem: JSPI suspended call, depth 1, bytes each        4780.032
+mem: JSPI suspended call, depth 64, bytes each       4501.504
