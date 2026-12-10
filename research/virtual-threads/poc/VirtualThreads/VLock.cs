@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace VirtualThreads;
 
 /// <summary>
@@ -28,6 +30,7 @@ public sealed class VLock
 
     public bool IsHeldByCurrentThread => _owner == VScheduler.Current;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Enter()
     {
         VThread cur = VScheduler.Current;
@@ -47,6 +50,7 @@ public sealed class VLock
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void EnterContended(VThread cur)
     {
         // A lock whose owner has finished was abandoned (the thread ended without releasing it, for example on an
@@ -98,11 +102,14 @@ public sealed class VLock
         return true;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Exit()
     {
-        if (_owner != VScheduler.Current) throw new SynchronizationLockException("The lock is not held by the current virtual thread.");
+        if (_owner != VScheduler.Current) ThrowNotHeld();
         if (--_count == 0) _owner = null;
     }
+
+    private static void ThrowNotHeld() => throw new SynchronizationLockException("The lock is not held by the current virtual thread.");
 
     /// <summary>Releases the lock fully and returns the recursion count to restore with <see cref="EnterWithCount"/>.</summary>
     internal int ReleaseFully()

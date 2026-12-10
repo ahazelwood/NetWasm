@@ -12,25 +12,30 @@ namespace VirtualThreads;
 /// </summary>
 public static class VMonitor
 {
+    private static readonly object s_emptyKey = new object(); // the cache's "no key" value; never a user's key
     private static readonly ConditionalWeakTable<object, VMonitorState> s_states = new();
     private static readonly ConditionalWeakTable<object, VMonitorState>.CreateValueCallback s_create = static _ => new VMonitorState();
 
     // One-entry cache in front of the table lookup. It holds the last key strongly, so that one object stays alive
     // until another is used or <see cref="ClearCache"/> is called.
-    private static object? s_lastKey;
+    private static object? s_lastKey = s_emptyKey;
     private static VMonitorState? s_lastState;
 
     /// <summary>Forgets the cached last key, so it can be collected.</summary>
     public static void ClearCache()
     {
-        s_lastKey = null;
+        s_lastKey = s_emptyKey;
         s_lastState = null;
     }
 
-    private static VMonitorState GetState(object obj)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static VMonitorState GetState(object obj) =>
+        ReferenceEquals(obj, s_lastKey) ? s_lastState! : GetStateSlow(obj);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static VMonitorState GetStateSlow(object obj)
     {
         ArgumentNullException.ThrowIfNull(obj);
-        if (ReferenceEquals(obj, s_lastKey)) return s_lastState!;
         VMonitorState st;
         if (obj is IVLockable lockable) st = lockable.MonitorState ??= new VMonitorState();
         else st = s_states.GetValue(obj, s_create);

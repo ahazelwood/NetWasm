@@ -3,7 +3,7 @@ import json, sys, os
 pats = sys.argv[1].split(',')
 tags = sys.argv[2:]
 def load(tag, plat):
-    p = os.path.join('results','opt',tag, plat+'.json')
+    p = os.path.join('results','opt',tag, plat+('-O3' if tag.endswith('O3') else '')+'.json')
     if not os.path.exists(p): return {}
     d = json.load(open(p, encoding='utf-8-sig'))
     return {r['scenario']: r['medianNsPerOp'] for r in d['results']}

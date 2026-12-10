@@ -18,6 +18,16 @@ static partial class Tests
             Console.WriteLine("TryEnsureSufficientExecutionStack first false at depth " + Depth(1));
             return 0;
         }
+        if (args.Length > 0 && args[0] == "bcl")
+        {
+            Probes2.RunAll((name, body) =>
+            {
+                string r;
+                try { r = body(); } catch (Exception e) { r = "EX:" + e.GetType().Name; }
+                Console.WriteLine("PROBE " + name + " = " + r);
+            });
+            return 0;
+        }
         if (args.Length > 0 && args[0] == "info")
         {
             try { throw new InvalidOperationException("x"); } catch (Exception e) { Console.WriteLine("STACK[" + e.StackTrace + "]"); }

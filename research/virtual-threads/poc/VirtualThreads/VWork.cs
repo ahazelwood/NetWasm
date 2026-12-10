@@ -7,8 +7,9 @@ public abstract class VWork
 
     internal int State;
 
-    // Sequence number of the queue slot while queued; lets the scheduler find the slot without searching.
-    internal int Seq;
+    // Links in the scheduler's run queue while queued; null otherwise.
+    internal VWork? Next;
+    internal VWork? Prev;
 
     // The thread identity the work runs under, or null to run under whichever thread is current.
     internal VThread? AsThread;
@@ -17,6 +18,7 @@ public abstract class VWork
 
     internal abstract void Execute();
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal bool TryMarkRunning()
     {
         if (State != StateQueued) return false;
@@ -24,6 +26,7 @@ public abstract class VWork
         return true;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal void MarkCompleted() => State = StateCompleted;
 
     public bool IsCompleted => State == StateCompleted;

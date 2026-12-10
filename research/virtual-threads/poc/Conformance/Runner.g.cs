@@ -5,6 +5,14 @@ static partial class Tests
 {
     public static void RunAll(Action<string, Action> run)
     {
+        run("QueueEdgeTests.JoinMiddleHeadAndTailLeavesRestInFifoOrder", () => { var o = new global::VirtualThreads.Tests.QueueEdgeTests(); try { o.JoinMiddleHeadAndTailLeavesRestInFifoOrder(); } finally { ((IDisposable)o).Dispose(); } });
+        run("QueueEdgeTests.QueueIsReusableAfterBeingEmptied", () => { var o = new global::VirtualThreads.Tests.QueueEdgeTests(); try { o.QueueIsReusableAfterBeingEmptied(); } finally { ((IDisposable)o).Dispose(); } });
+        run("QueueEdgeTests.ResetDropsQueuedItemsAndTheyCanNotBeJoined", () => { var o = new global::VirtualThreads.Tests.QueueEdgeTests(); try { o.ResetDropsQueuedItemsAndTheyCanNotBeJoined(); } finally { ((IDisposable)o).Dispose(); } });
+        run("QueueEdgeTests.ThreadStartingThreadsKeepsOrder", () => { var o = new global::VirtualThreads.Tests.QueueEdgeTests(); try { o.ThreadStartingThreadsKeepsOrder(); } finally { ((IDisposable)o).Dispose(); } });
+        run("QueueEdgeTests.ThrowingBodyDoesNotCorruptQueue", () => { var o = new global::VirtualThreads.Tests.QueueEdgeTests(); try { o.ThrowingBodyDoesNotCorruptQueue(); } finally { ((IDisposable)o).Dispose(); } });
+        run("QueueEdgeTests.JoinOfRunningOrCompletedItemDoesNotTouchQueue", () => { var o = new global::VirtualThreads.Tests.QueueEdgeTests(); try { o.JoinOfRunningOrCompletedItemDoesNotTouchQueue(); } finally { ((IDisposable)o).Dispose(); } });
+        run("QueueEdgeTests.DeadlockIsReportedWhenQueueIsEmpty", () => { var o = new global::VirtualThreads.Tests.QueueEdgeTests(); try { o.DeadlockIsReportedWhenQueueIsEmpty(); } finally { ((IDisposable)o).Dispose(); } });
+        run("QueueEdgeTests.ManyItemsAcrossRemovals", () => { var o = new global::VirtualThreads.Tests.QueueEdgeTests(); try { o.ManyItemsAcrossRemovals(); } finally { ((IDisposable)o).Dispose(); } });
         run("VTaskTests.ForkIsLazyAndResultRunsInline", () => { var o = new global::VirtualThreads.Tests.VTaskTests(); try { o.ForkIsLazyAndResultRunsInline(); } finally { ((IDisposable)o).Dispose(); } });
         run("VTaskTests.ResultRunsOnlyTheJoinedTaskAndKeepsCurrentIdentity", () => { var o = new global::VirtualThreads.Tests.VTaskTests(); try { o.ResultRunsOnlyTheJoinedTaskAndKeepsCurrentIdentity(); } finally { ((IDisposable)o).Dispose(); } });
         run("VTaskTests.BlockingRunsUnjoinedForks", () => { var o = new global::VirtualThreads.Tests.VTaskTests(); try { o.BlockingRunsUnjoinedForks(); } finally { ((IDisposable)o).Dispose(); } });

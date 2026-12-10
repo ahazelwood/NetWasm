@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace VirtualThreads;
@@ -21,13 +22,11 @@ public static class VScheduler
     private static int s_maxNesting = DefaultMaxNesting;
     private static int s_depth;
 
-    // FIFO ring buffer of runnable items. A slot is null once its item has been run directly (a tombstone); the
-    // ring keeps s_count slots, s_live of them non-null. Slots are numbered: slot k is at (s_head + k - s_headSeq).
-    private static VWork?[] s_queue = new VWork?[16];
-    private static int s_head;
-    private static int s_count;
+    // FIFO run queue as an intrusive doubly linked list through VWork.Next/Prev: enqueue and unlink are a few pointer
+    // writes, an item can be removed from the middle in O(1) with nothing left behind, and nothing is ever resized.
+    private static VWork? s_first;
+    private static VWork? s_last;
     private static int s_live;
-    private static int s_headSeq;
 
     // Threads currently on the stack, bottom first. Index 0 is the root.
     private static VThread[] s_stack = new VThread[16];
@@ -104,8 +103,7 @@ public static class VScheduler
         while (s_live > 0)
         {
             if (s_depth >= s_maxNesting) throw new VNestingLimitException(NestingMessage());
-            VWork? t = Dequeue();
-            if (t != null) RunNested(t);
+            RunNested(Dequeue()!);
         }
     }
 
@@ -124,67 +122,53 @@ public static class VScheduler
     internal static void ClearQueue()
     {
         // Dropped items go back to "not started", so a later join on one fails cleanly instead of touching the queue.
-        for (int i = 0; i < s_count; i++)
+        VWork? w = s_first;
+        while (w != null)
         {
-            VWork? w = s_queue[(s_head + i) & (s_queue.Length - 1)];
-            if (w != null) w.State = VWork.StateNew;
+            VWork? next = w.Next;
+            w.State = VWork.StateNew;
+            w.Next = null;
+            w.Prev = null;
+            w = next;
         }
-        Array.Clear(s_queue);
-        s_head = 0;
-        s_count = 0;
+        s_first = null;
+        s_last = null;
         s_live = 0;
-        s_headSeq = 0;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void Enqueue(VWork t)
     {
-        if (s_count == s_queue.Length) Grow();
-        t.Seq = s_headSeq + s_count;
-        s_queue[(s_head + s_count) & (s_queue.Length - 1)] = t;
-        s_count++;
+        VWork? last = s_last;
+        t.Prev = last;
+        t.Next = null;
+        if (last == null) s_first = t;
+        else last.Next = t;
+        s_last = t;
         s_live++;
     }
 
-    private static void Grow()
-    {
-        var bigger = new VWork?[s_queue.Length * 2];
-        for (int i = 0; i < s_count; i++) bigger[i] = s_queue[(s_head + i) & (s_queue.Length - 1)];
-        s_queue = bigger;
-        s_head = 0;
-    }
-
+    /// <summary>Takes the oldest queued item, or null when the queue is empty.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static VWork? Dequeue()
     {
-        while (s_count > 0)
-        {
-            VWork? t = s_queue[s_head];
-            s_queue[s_head] = null;
-            s_head = (s_head + 1) & (s_queue.Length - 1);
-            s_headSeq++;
-            s_count--;
-            if (t != null)
-            {
-                s_live--;
-                return t;
-            }
-        }
-        s_live = 0; // nothing left in the ring: whatever the counter said, nothing is runnable
-        return null;
+        VWork? t = s_first;
+        if (t != null) Unlink(t);
+        return t;
     }
 
-    // Takes a queued item out of the queue: freed at either end, tombstoned in the middle.
-    private static void Remove(VWork item)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Unlink(VWork item)
     {
-        int mask = s_queue.Length - 1;
-        s_queue[(s_head + (item.Seq - s_headSeq)) & mask] = null;
+        VWork? prev = item.Prev;
+        VWork? next = item.Next;
+        if (prev == null) s_first = next;
+        else prev.Next = next;
+        if (next == null) s_last = prev;
+        else next.Prev = prev;
+        item.Prev = null;
+        item.Next = null;
         s_live--;
-        while (s_count > 0 && s_queue[s_head] == null)
-        {
-            s_head = (s_head + 1) & mask;
-            s_headSeq++;
-            s_count--;
-        }
-        while (s_count > 0 && s_queue[(s_head + s_count - 1) & mask] == null) s_count--;
     }
 
     /// <summary>Runs a queued item right now, nested, ahead of the items queued before it.</summary>
@@ -192,7 +176,7 @@ public static class VScheduler
     {
         if (item.State != VWork.StateQueued) return;
         if (s_depth >= s_maxNesting) throw new VNestingLimitException(NestingMessage());
-        Remove(item);
+        Unlink(item);
         RunNested(item);
     }
 
@@ -232,8 +216,7 @@ public static class VScheduler
                     return false;
                 }
                 if (s_depth >= s_maxNesting) throw new VNestingLimitException(NestingMessage());
-                VWork? next = Dequeue();
-                if (next != null) RunNested(next);
+                RunNested(Dequeue()!); // s_live > 0, so there is one
             }
         }
         finally

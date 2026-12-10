@@ -38,19 +38,44 @@ desktop and NetWasm. The differences are listed below.
    On a single thread a spin could simply return, and any library that spins before blocking (many BCL and
    third-party types) fails for no benefit. `ManualResetEventSlim.Wait()` on a set event and `Wait(0)` on an unset one
    work; only real blocking throws.
+4. **`Math.Round(double, int)` rounds differently from desktop.** `Math.Round(2.45, 1)` is 2.5 (desktop 2.4),
+   `Math.Round(2.675, 2)` is 2.68 (2.67) and `Math.Round(-2.45, 1)` is -2.5 (-2.4). Desktop rounds the exact binary
+   value (2.45 is slightly below the midpoint); NetWasm appears to scale by a power of ten and round the product.
+   `Math.Round(double)`, `decimal.Round` and the `MidpointRounding.ToZero`/`AwayFromZero` forms at the same inputs
+   agree, so only the digits overload with the default mode differs (probes `math.rounding`, `math.round-digits`).
+5. **ICU-dependent behaviour is missing.** There is one invariant culture: `CultureInfo.CurrentCulture.Name` is `""`
+   (desktop `en-US`), `new CultureInfo("de-DE")` and `fr-FR` throw `CultureNotFoundException`, `PercentPositivePattern`
+   is 0 so `0.5.ToString("P1")` gives `50.0 %` (desktop `50.0%`), and infinity formats as `Infinity` (desktop `∞`).
+   Culture-aware comparison is ordinal: `string.Compare("a", "B", StringComparison.InvariantCulture)` is 31 (desktop -1).
+   `"ß".ToUpperInvariant()` and `string.Equals("ß", "SS", InvariantCultureIgnoreCase)` match desktop.
+6. **Console output of non-ASCII text is corrupted.** `Console.WriteLine("café 日本")` prints `?` or the
+   replacement character for characters outside ASCII on both hosts, although the strings themselves are intact
+   (`Encoding.UTF8` round-trips, lengths and text elements match desktop). Any result line containing non-ASCII text
+   must be escaped.
+7. **Reflection and `Activator`**: `typeof(T).GetProperties()` throws `PlatformNotSupportedException`, and
+   `Activator.CreateInstance(typeof(AbstractType))` throws `PlatformNotSupportedException` instead of
+   `MissingMethodException`. `Type.FullName` of a generic type reports the assembly as `NetWasm.CoreLib, Version=0.0.0.0`
+   (desktop `System.Private.CoreLib, Version=10.0.0.0, ..., PublicKeyToken=7cec85d7bea7798e`).
+8. **`GC.GetGeneration` of a fresh object after `GC.Collect()` is 0** (desktop 1, promoted). Harmless unless code
+   relies on generation numbers.
 
 ## Limits worth knowing
 
-4. **Blocking waits throw** (as designed): `Thread.Start`, `Monitor.Wait(o, 1)`, `Task.Wait` on an incomplete task
+9. **Blocking waits throw** (as designed): `Thread.Start`, `Monitor.Wait(o, 1)`, `Task.Wait` on an incomplete task
    (including `Task.Delay(1).Wait()`), `ManualResetEventSlim` blocking waits. `Monitor.Wait(o, 0)` returns false.
    `Task.Run` queues to a default scheduler that nothing drains (`Task.Run(() => 7).IsCompleted` is false right after).
-5. **Clock resolution differs by host.** `Stopwatch.Frequency` is 1e9 on both, but the smallest observed step is about
+10. **Clock resolution differs by host.** `Stopwatch.Frequency` is 1e9 on both, but the smallest observed step is about
    30,000 ns on Node and 200 ns on Wasmtime (desktop: 100 ns). Fine for the 100 ms samples of the harness, useless for
    timing a single operation.
-6. **A trap message loses the type names without the sidecar.** Under Wasmtime without a mounted
+11. **A trap message loses the type names without the sidecar.** Under Wasmtime without a mounted
    `/netwasm-sidecars`, the runtime prints `NetWasm: skipped /netwasm-sidecars/...type-symbols` on stderr and error
    messages read `type#206: ...` instead of `PlatformNotSupportedException: ...`. The stderr line also makes PowerShell
    report a `NativeCommandError` even when the program succeeded (`run-netwasm.ps1` mounts the directory to avoid it).
+- `Environment`: `Version` reports 0.16.1 (desktop 10.0.16), `OSVersion` is `Other 1.0.0.0`, `ProcessorCount` is 1,
+  `Is64BitProcess` is false and `IntPtr.Size` is 4 (wasm32), `Vector<int>.Count` is 4 (desktop 8). Not bugs, but
+  code that sizes structures by pointer width or SIMD width behaves differently.
+- `File.WriteAllText` to the temp directory throws `UnauthorizedAccessException` (no writable preopen unless one is
+  mounted).
 
 ## Performance observations (not bugs)
 
