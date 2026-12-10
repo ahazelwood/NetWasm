@@ -14,10 +14,16 @@ node poc\out\conf\netwasm.host.mjs info       # a few one-off checks
 node poc\out\conf\netwasm.host.mjs deep       # stack depth probe (traps, see 2)
 wasmtime run -W max-wasm-stack=2097152 --dir "poc\out\conf::/netwasm-sidecars" poc\out\conf\Conformance.NetWasm.wasm
 dotnet run --project poc\Conformance\Conformance.Desktop    # the same probes on desktop, to diff
+
+# independent re-check of items 4-8 and the thread-lifetime table
+dotnet publish poc\Verify\Verify.NetWasm -c Release -o poc\out\verify
+node poc\out\verify\netwasm.host.mjs all
+dotnet run --project poc\Verify\Verify.Desktop -c Release -- all
 ```
 
 All unit tests of the library (42 on the NetWasm build) pass on NetWasm on both hosts, and 40 of the 46 probes give identical results on
-desktop and NetWasm. The differences are listed below.
+desktop and NetWasm. The differences are listed below. Items 1-3 remain likely bugs; items 4-8 turned out
+not to be bugs on re-checking (see the note before item 4).
 
 ## Bugs / likely bugs
 
@@ -38,26 +44,71 @@ desktop and NetWasm. The differences are listed below.
    On a single thread a spin could simply return, and any library that spins before blocking (many BCL and
    third-party types) fails for no benefit. `ManualResetEventSlim.Wait()` on a set event and `Wait(0)` on an unset one
    work; only real blocking throws.
-4. **`Math.Round(double, int)` rounds differently from desktop.** `Math.Round(2.45, 1)` is 2.5 (desktop 2.4),
-   `Math.Round(2.675, 2)` is 2.68 (2.67) and `Math.Round(-2.45, 1)` is -2.5 (-2.4). Desktop rounds the exact binary
-   value (2.45 is slightly below the midpoint); NetWasm appears to scale by a power of ten and round the product.
-   `Math.Round(double)`, `decimal.Round` and the `MidpointRounding.ToZero`/`AwayFromZero` forms at the same inputs
-   agree, so only the digits overload with the default mode differs (probes `math.rounding`, `math.round-digits`).
-5. **ICU-dependent behaviour is missing.** There is one invariant culture: `CultureInfo.CurrentCulture.Name` is `""`
-   (desktop `en-US`), `new CultureInfo("de-DE")` and `fr-FR` throw `CultureNotFoundException`, `PercentPositivePattern`
-   is 0 so `0.5.ToString("P1")` gives `50.0 %` (desktop `50.0%`), and infinity formats as `Infinity` (desktop `∞`).
-   Culture-aware comparison is ordinal: `string.Compare("a", "B", StringComparison.InvariantCulture)` is 31 (desktop -1).
-   `"ß".ToUpperInvariant()` and `string.Equals("ß", "SS", InvariantCultureIgnoreCase)` match desktop.
-6. **Console output of non-ASCII text is corrupted.** `Console.WriteLine("café 日本")` prints `?` or the
-   replacement character for characters outside ASCII on both hosts, although the strings themselves are intact
-   (`Encoding.UTF8` round-trips, lengths and text elements match desktop). Any result line containing non-ASCII text
-   must be escaped.
-7. **Reflection and `Activator`**: `typeof(T).GetProperties()` throws `PlatformNotSupportedException`, and
-   `Activator.CreateInstance(typeof(AbstractType))` throws `PlatformNotSupportedException` instead of
-   `MissingMethodException`. `Type.FullName` of a generic type reports the assembly as `NetWasm.CoreLib, Version=0.0.0.0`
-   (desktop `System.Private.CoreLib, Version=10.0.0.0, ..., PublicKeyToken=7cec85d7bea7798e`).
-8. **`GC.GetGeneration` of a fresh object after `GC.Collect()` is 0** (desktop 1, promoted). Harmless unless code
-   relies on generation numbers.
+Items 4-8 were first recorded as bugs from a probe batch. An independent re-check (`poc/Verify/`, run on desktop .NET
+10.0, NetWasm 0.16.1 under Node 26.7 and under Wasmtime 50; Node and Wasmtime agree on every line) shows none of them is
+a NetWasm bug. Two point at small gaps in NetWasm's documentation.
+
+4. **`Math.Round(double, int)` follows .NET 11, not .NET 10. Not a bug; undocumented.** NetWasm rounds the exact
+   binary value: `Math.Round(2.45, 1)` is 2.5, because 2.45 is stored as 2.4500000000000001776, just above the
+   midpoint. `Math.Round(2.675, 2)` is 2.67, because 2.675 is stored as 2.6749999999999998224, just below it.
+   Desktop .NET 10 scales by a power of ten first and rounds the product, giving 2.4 and 2.68. The first version
+   of this note had the direction reversed. The difference covers `MidpointRounding.AwayFromZero` (2.675 gives 2.67
+   against 2.68) and `MathF.Round` (2.45f gives 2.5 against 2.4), not only the default mode. `decimal.Round` agrees.
+   NetWasm's code is ported from dotnet/runtime `release/11.0` (`src/NetWasm.CoreLib/Number.Rounding.cs:3`), where
+   "Fix incorrect rounding in Math.Round and MathF.Round with digits" (https://github.com/dotnet/runtime/pull/130574)
+   made the result correctly rounded. NetWasm's behaviour-differences ledger (`docs/spec-deviations.md`) and
+   `docs/corelib-runtime.md:22-36` record the similar .NET 11 choice for `double` to `decimal`, but not this one.
+   Worth a one-line ledger entry, since money code ported from .NET 10 can change by one cent.
+5. **Culture behaviour is .NET's invariant globalization mode. Not a bug; one doc sentence is wrong.** NetWasm always
+   runs the invariant mode (`src/NetWasm.CoreLib/Globalization/CompareInfo.NetWasm.cs:3-6`). Desktop run with
+   `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` gives exactly what NetWasm gives:
+   - the current culture is `""`;
+   - `new CultureInfo("de-DE")` throws `CultureNotFoundException`;
+   - `0.5.ToString("P1")` is `50.0 %`, and infinity formats as `Infinity`;
+   - `string.Compare("a", "B", StringComparison.InvariantCulture)` is 31, the ordinal answer.
+
+   `docs/corelib-runtime.md:57-60` says an explicit culture-sensitive `StringComparison` throws
+   `PlatformNotSupportedException`, but NetWasm 0.16.1 compares ordinally instead, as .NET's invariant mode does.
+   That doc sentence is out of date or the behaviour is unintended.
+6. **Console output of non-ASCII text is correct. Not a bug.** On both hosts, NetWasm writes valid UTF-8 bytes
+   (`caf\xC3\xA9 \xE6\x97\xA5\xE6\x9C\xAC \xF0\x9F\x98\x80`, checked with `xxd`), and `Console.OutputEncoding` is
+   UTF-8. The corruption came from the PowerShell pipeline that captured the output: desktop .NET's own output was
+   corrupted the same way in that capture, with its console on code page 437.
+7. **Reflection and `Activator` with a runtime `Type` throw `PlatformNotSupportedException`. Documented limit.**
+   `typeof(T).GetProperties()`, `GetMethods()` and `Activator.CreateInstance(typeof(T))` throw, for concrete types as
+   well as abstract ones. Broad reflection is outside NetWasm's profile (`docs/LIMITATIONS.md:16`,
+   `docs/corelib-runtime.md:50-51`). The CoreLib assembly name in `Type.FullName` (`NetWasm.CoreLib, Version=0.0.0.0`)
+   is recorded in `docs/spec-deviations.md:39`.
+8. **`GC.MaxGeneration` is 0, so `GC.GetGeneration` is always 0. Not a bug.** The collector has no generations
+   (desktop: 2, and 1 after a collect). Code that branches on generation numbers sees a single generation.
+
+## Lifetime of finished virtual threads (measured)
+
+`poc/Verify/Lifetime.cs` builds 1,000 of each case in a method that is not inlined, keeps only `WeakReference`s,
+collects three times, and counts the survivors. Results are identical on desktop, Node and Wasmtime; NetWasm's
+`WeakReference` and `ConditionalWeakTable` (value dies with its key) work as on desktop.
+
+| Case | Survivors of 1,000 |
+| --- | ---: |
+| Started and joined, not referenced | 0 |
+| Started, run, never joined | 0 |
+| Faulted, never joined (its exception is lost) | 0 |
+| Deadlocked worker, after its deadlock exception | 0 of 1 |
+| Finished but still referenced: its closure | 1,000, now 0 (see below) |
+| Started, never run | 1,000: the run queue holds them; 0 after `VScheduler.Reset` |
+| Objects locked with `VMonitor` | 1: the one-entry cache holds the last key until `VMonitor.ClearCache` |
+| Finished thread that left a `VLock` held | 1: the lock's owner field holds it |
+| Pooled lazy fork (`ForkOnce`) never joined: its closure | 0 |
+
+- **Fixed.** A finished thread that something still referenced (a joiner, a lock's owner field, user code) kept its
+  body delegate, and through it the closure's captured state. `VThread.RunBody` now clears the delegate and argument
+  before running the body.
+- **Memory stays flat.** Repeated rounds of 20,000 start+join leave a constant heap: 112 KB on NetWasm, 290 KB on
+  desktop.
+- **Cost of holding a finished thread:** 72 bytes on NetWasm, 136 on desktop.
+- **The pool never shrinks.** The pooled fork's pool grows to the largest number of outstanding forks and keeps them:
+  10,000 outstanding forks leave 532 KB on NetWasm (909 KB on desktop) for the life of the program. A cap would bound
+  this.
 
 ## Limits worth knowing
 

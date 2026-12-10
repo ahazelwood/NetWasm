@@ -180,9 +180,16 @@ public sealed class VThread : VWork
     {
         try
         {
+            // Drop the body and its argument before running it, so a finished thread that is still referenced (by a
+            // joiner, a lock owner field or user code) does not keep its closure and captured state alive.
             Action? a = _action;
+            Action<object?>? b = _actionArg;
+            object? arg = _arg;
+            _action = null;
+            _actionArg = null;
+            _arg = null;
             if (a != null) a();
-            else _actionArg!(_arg);
+            else b!(arg);
         }
         catch (Exception e)
         {
