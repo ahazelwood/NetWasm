@@ -33,6 +33,7 @@ static class Program
         if (mode is "all" or "bugs") Bugs();
         if (mode is "all" or "console") ConsoleCheck();
         if (mode is "all" or "gc") Lifetime.Run();
+        if (mode is "leak") TaskRunLeak.Run();
         return 0;
     }
 
