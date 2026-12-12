@@ -9,6 +9,8 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
 
 namespace NetWasm.Compiler.Tests;
@@ -510,11 +512,42 @@ public sealed class PipelineActorTests
     private static CanonicalAbiFunction Function(EntityKey method, string name = "run") =>
         new("", name, method, [], null);
 
-    private static object NullDependency(Type type) => type.IsInterface
+    // DispatchProxy sees a public interface's internal members only through a non-public type of their assembly, so the
+    // analyzer factory, whose internal Create overload takes the fact recorder, has a null factory of its own.
+    private static object NullDependency(Type type) => type == typeof(IWholeProgramAnalyzerFactory)
+        ? new NullAnalyzerFactory()
+        : type.IsInterface
         ? DispatchProxy.Create(type, typeof(NullCapabilityProxy))
         : type.IsValueType
             ? Activator.CreateInstance(type)!
             : RuntimeHelpers.GetUninitializedObject(type);
+
+    private sealed class NullAnalyzerFactory : IWholeProgramAnalyzerFactory
+    {
+        public IWholeProgramAnalyzer Create(
+            MetadataCompilationSnapshot metadata,
+            ITypeRepository typeRepository,
+            IFieldRepository fieldRepository,
+            IMethodRepository methodRepository,
+            ITypeFinder typeFinder,
+            ITypeDefinitionResolver typeDefinitions,
+            ITypeIdentityResolver typeIdentities,
+            IBaseTypeIdentityResolver baseTypeIdentities,
+            IImplementedInterfaceResolver implementedInterfaces,
+            IMethodBodyReader methodBodies,
+            IMethodInstanceResolver methodInstances,
+            IMethodImplementationResolver methodImplementations,
+            ISymbolFormatter symbols,
+            Func<MethodDefinitionModel, JavaScriptAsyncMethodBinding?> javaScriptAsyncBindings,
+            IRuntimeIntrinsicRegistry intrinsics,
+            NetWasm.Compiler.ComponentModel.Optimization.WasmOptimizationSettings optimizationSettings,
+            PlatformWorldCapabilities world,
+            ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
+            bool reportsReceiverFlow = false,
+            EntityKey? receiverFlowAuditFailure = null,
+            bool verifiesRoundReuse = false,
+            int? closureOrderSeed = null) => null!;
+    }
 
     public class NullCapabilityProxy : DispatchProxy
     {
