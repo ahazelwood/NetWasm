@@ -155,9 +155,8 @@ public static class WasmModuleSplitter
                 case WasmIndexSpace.Element:
                     Unsupported ??= "uses an element segment";
                     break;
-                case WasmIndexSpace.Memory when index != 0:
-                    Unsupported ??= "uses a memory other than the first";
-                    break;
+                // A memory index is always the first: a module with any other memory is refused before its bodies
+                // are read.
             }
         }
     }
