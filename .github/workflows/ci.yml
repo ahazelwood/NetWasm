@@ -25,6 +25,16 @@ jobs:
       base: ${{ steps.classify.outputs.base }}
       head: ${{ steps.classify.outputs.head }}
     steps:
+      - name: Measurement only - start resource sampler
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/resources.log"
+          nohup bash -c 'while true; do
+            read -r _ u n s i w q sq st _ < /proc/stat
+            m=$(awk "/MemTotal/{t=\$2}/MemAvailable/{a=\$2}END{print t-a}" /proc/meminfo)
+            d=$(df -k --output=used / | tail -1)
+            echo "$(date +%s) $((u+n+s+q+sq+st)) $((i+w)) $m $d"; sleep 5; done' > "$log" 2>/dev/null &
+          echo "cores=$(nproc) mem_total_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo) disk_used_kb_at_start=$(df -k --output=used / | tail -1)" > "$RUNNER_TEMP/resources.start"
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -70,6 +80,20 @@ jobs:
             echo "head=$head"
           } >> "$GITHUB_OUTPUT"
           echo "CI impact: $scope"
+      - name: Measurement only - resource summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/resources.log" "$RUNNER_TEMP/resources.start" <<'PY'
+          import sys
+          rows=[list(map(int,l.split())) for l in open(sys.argv[1]) if len(l.split())==5]
+          start=dict(kv.split('=') for kv in open(sys.argv[2]).read().split())
+          hz=100; cores=int(start['cores'])
+          busy=(rows[-1][1]-rows[0][1])/hz; idle=(rows[-1][2]-rows[0][2])/hz
+          print(f"RESOURCES cores={cores} wall_s={rows[-1][0]-rows[0][0]} cpu_busy_s={busy:.0f} cpu_busy_pct={100*busy/max(busy+idle,1):.0f} "
+                f"peak_mem_used_gb={max(r[3] for r in rows)/1048576:.2f} mem_total_gb={int(start['mem_total_kb'])/1048576:.1f} "
+                f"disk_grew_gb={(max(r[4] for r in rows)-int(start['disk_used_kb_at_start']))/1048576:.2f}")
+          PY
 
   docs:
     name: Documentation
@@ -78,6 +102,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Measurement only - start resource sampler
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/resources.log"
+          nohup bash -c 'while true; do
+            read -r _ u n s i w q sq st _ < /proc/stat
+            m=$(awk "/MemTotal/{t=\$2}/MemAvailable/{a=\$2}END{print t-a}" /proc/meminfo)
+            d=$(df -k --output=used / | tail -1)
+            echo "$(date +%s) $((u+n+s+q+sq+st)) $((i+w)) $m $d"; sleep 5; done' > "$log" 2>/dev/null &
+          echo "cores=$(nproc) mem_total_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo) disk_used_kb_at_start=$(df -k --output=used / | tail -1)" > "$RUNNER_TEMP/resources.start"
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -92,6 +126,20 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest eng/tests/test_classify_ci_impact.py
           python3 eng/classify-ci-impact.py \
             --base "$BASE_SHA" --head "$HEAD_SHA" --verify-docs
+      - name: Measurement only - resource summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/resources.log" "$RUNNER_TEMP/resources.start" <<'PY'
+          import sys
+          rows=[list(map(int,l.split())) for l in open(sys.argv[1]) if len(l.split())==5]
+          start=dict(kv.split('=') for kv in open(sys.argv[2]).read().split())
+          hz=100; cores=int(start['cores'])
+          busy=(rows[-1][1]-rows[0][1])/hz; idle=(rows[-1][2]-rows[0][2])/hz
+          print(f"RESOURCES cores={cores} wall_s={rows[-1][0]-rows[0][0]} cpu_busy_s={busy:.0f} cpu_busy_pct={100*busy/max(busy+idle,1):.0f} "
+                f"peak_mem_used_gb={max(r[3] for r in rows)/1048576:.2f} mem_total_gb={int(start['mem_total_kb'])/1048576:.1f} "
+                f"disk_grew_gb={(max(r[4] for r in rows)-int(start['disk_used_kb_at_start']))/1048576:.2f}")
+          PY
 
   ci-infrastructure:
     name: CI infrastructure
@@ -100,6 +148,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Measurement only - start resource sampler
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/resources.log"
+          nohup bash -c 'while true; do
+            read -r _ u n s i w q sq st _ < /proc/stat
+            m=$(awk "/MemTotal/{t=\$2}/MemAvailable/{a=\$2}END{print t-a}" /proc/meminfo)
+            d=$(df -k --output=used / | tail -1)
+            echo "$(date +%s) $((u+n+s+q+sq+st)) $((i+w)) $m $d"; sleep 5; done' > "$log" 2>/dev/null &
+          echo "cores=$(nproc) mem_total_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo) disk_used_kb_at_start=$(df -k --output=used / | tail -1)" > "$RUNNER_TEMP/resources.start"
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -129,6 +187,20 @@ jobs:
           python3 -m json.tool eng/compiler-test-durations.json >/dev/null
           python3 -m json.tool eng/compiler-test-full-durations.json >/dev/null
           python3 -m json.tool eng/compiler-test-compiled-units-durations.json >/dev/null
+      - name: Measurement only - resource summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/resources.log" "$RUNNER_TEMP/resources.start" <<'PY'
+          import sys
+          rows=[list(map(int,l.split())) for l in open(sys.argv[1]) if len(l.split())==5]
+          start=dict(kv.split('=') for kv in open(sys.argv[2]).read().split())
+          hz=100; cores=int(start['cores'])
+          busy=(rows[-1][1]-rows[0][1])/hz; idle=(rows[-1][2]-rows[0][2])/hz
+          print(f"RESOURCES cores={cores} wall_s={rows[-1][0]-rows[0][0]} cpu_busy_s={busy:.0f} cpu_busy_pct={100*busy/max(busy+idle,1):.0f} "
+                f"peak_mem_used_gb={max(r[3] for r in rows)/1048576:.2f} mem_total_gb={int(start['mem_total_kb'])/1048576:.1f} "
+                f"disk_grew_gb={(max(r[4] for r in rows)-int(start['disk_used_kb_at_start']))/1048576:.2f}")
+          PY
 
   test:
     name: Test / ${{ matrix.lane }}
@@ -152,6 +224,16 @@ jobs:
             project-lane: runtime-pack
             project-shard: 2
     steps:
+      - name: Measurement only - start resource sampler
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/resources.log"
+          nohup bash -c 'while true; do
+            read -r _ u n s i w q sq st _ < /proc/stat
+            m=$(awk "/MemTotal/{t=\$2}/MemAvailable/{a=\$2}END{print t-a}" /proc/meminfo)
+            d=$(df -k --output=used / | tail -1)
+            echo "$(date +%s) $((u+n+s+q+sq+st)) $((i+w)) $m $d"; sleep 5; done' > "$log" 2>/dev/null &
+          echo "cores=$(nproc) mem_total_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo) disk_used_kb_at_start=$(df -k --output=used / | tail -1)" > "$RUNNER_TEMP/resources.start"
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -278,7 +360,20 @@ jobs:
               --disable-build-servers --nologo \
               --filter 'FullyQualifiedName!~NetWasm.Compiler.Tests.&FullyQualifiedName!~NetWasm.Runtime.Pack.Tests.&Category!=Performance'
           fi
-
+      - name: Measurement only - resource summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/resources.log" "$RUNNER_TEMP/resources.start" <<'PY'
+          import sys
+          rows=[list(map(int,l.split())) for l in open(sys.argv[1]) if len(l.split())==5]
+          start=dict(kv.split('=') for kv in open(sys.argv[2]).read().split())
+          hz=100; cores=int(start['cores'])
+          busy=(rows[-1][1]-rows[0][1])/hz; idle=(rows[-1][2]-rows[0][2])/hz
+          print(f"RESOURCES cores={cores} wall_s={rows[-1][0]-rows[0][0]} cpu_busy_s={busy:.0f} cpu_busy_pct={100*busy/max(busy+idle,1):.0f} "
+                f"peak_mem_used_gb={max(r[3] for r in rows)/1048576:.2f} mem_total_gb={int(start['mem_total_kb'])/1048576:.1f} "
+                f"disk_grew_gb={(max(r[4] for r in rows)-int(start['disk_used_kb_at_start']))/1048576:.2f}")
+          PY
 
   compiler:
     name: Test / compiler
@@ -302,6 +397,16 @@ jobs:
     # more than ten.
     timeout-minutes: 25
     steps:
+      - name: Measurement only - start resource sampler
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/resources.log"
+          nohup bash -c 'while true; do
+            read -r _ u n s i w q sq st _ < /proc/stat
+            m=$(awk "/MemTotal/{t=\$2}/MemAvailable/{a=\$2}END{print t-a}" /proc/meminfo)
+            d=$(df -k --output=used / | tail -1)
+            echo "$(date +%s) $((u+n+s+q+sq+st)) $((i+w)) $m $d"; sleep 5; done' > "$log" 2>/dev/null &
+          echo "cores=$(nproc) mem_total_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo) disk_used_kb_at_start=$(df -k --output=used / | tail -1)" > "$RUNNER_TEMP/resources.start"
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Read pinned Node.js version
@@ -324,6 +429,20 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npx --no-install playwright install --with-deps chromium firefox webkit
           bash eng/test-javascript.sh
+      - name: Measurement only - resource summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/resources.log" "$RUNNER_TEMP/resources.start" <<'PY'
+          import sys
+          rows=[list(map(int,l.split())) for l in open(sys.argv[1]) if len(l.split())==5]
+          start=dict(kv.split('=') for kv in open(sys.argv[2]).read().split())
+          hz=100; cores=int(start['cores'])
+          busy=(rows[-1][1]-rows[0][1])/hz; idle=(rows[-1][2]-rows[0][2])/hz
+          print(f"RESOURCES cores={cores} wall_s={rows[-1][0]-rows[0][0]} cpu_busy_s={busy:.0f} cpu_busy_pct={100*busy/max(busy+idle,1):.0f} "
+                f"peak_mem_used_gb={max(r[3] for r in rows)/1048576:.2f} mem_total_gb={int(start['mem_total_kb'])/1048576:.1f} "
+                f"disk_grew_gb={(max(r[4] for r in rows)-int(start['disk_used_kb_at_start']))/1048576:.2f}")
+          PY
 
   package:
     needs: impact
@@ -333,6 +452,16 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.value }}
     steps:
+      - name: Measurement only - start resource sampler
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/resources.log"
+          nohup bash -c 'while true; do
+            read -r _ u n s i w q sq st _ < /proc/stat
+            m=$(awk "/MemTotal/{t=\$2}/MemAvailable/{a=\$2}END{print t-a}" /proc/meminfo)
+            d=$(df -k --output=used / | tail -1)
+            echo "$(date +%s) $((u+n+s+q+sq+st)) $((i+w)) $m $d"; sleep 5; done' > "$log" 2>/dev/null &
+          echo "cores=$(nproc) mem_total_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo) disk_used_kb_at_start=$(df -k --output=used / | tail -1)" > "$RUNNER_TEMP/resources.start"
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Install .NET SDK
@@ -384,6 +513,20 @@ jobs:
           path: ${{ runner.temp }}/packages/*.nupkg
           if-no-files-found: error
           retention-days: 14
+      - name: Measurement only - resource summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/resources.log" "$RUNNER_TEMP/resources.start" <<'PY'
+          import sys
+          rows=[list(map(int,l.split())) for l in open(sys.argv[1]) if len(l.split())==5]
+          start=dict(kv.split('=') for kv in open(sys.argv[2]).read().split())
+          hz=100; cores=int(start['cores'])
+          busy=(rows[-1][1]-rows[0][1])/hz; idle=(rows[-1][2]-rows[0][2])/hz
+          print(f"RESOURCES cores={cores} wall_s={rows[-1][0]-rows[0][0]} cpu_busy_s={busy:.0f} cpu_busy_pct={100*busy/max(busy+idle,1):.0f} "
+                f"peak_mem_used_gb={max(r[3] for r in rows)/1048576:.2f} mem_total_gb={int(start['mem_total_kb'])/1048576:.1f} "
+                f"disk_grew_gb={(max(r[4] for r in rows)-int(start['disk_used_kb_at_start']))/1048576:.2f}")
+          PY
 
   timings:
     name: Compiler test timings
@@ -392,6 +535,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Measurement only - start resource sampler
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/resources.log"
+          nohup bash -c 'while true; do
+            read -r _ u n s i w q sq st _ < /proc/stat
+            m=$(awk "/MemTotal/{t=\$2}/MemAvailable/{a=\$2}END{print t-a}" /proc/meminfo)
+            d=$(df -k --output=used / | tail -1)
+            echo "$(date +%s) $((u+n+s+q+sq+st)) $((i+w)) $m $d"; sleep 5; done' > "$log" 2>/dev/null &
+          echo "cores=$(nproc) mem_total_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo) disk_used_kb_at_start=$(df -k --output=used / | tail -1)" > "$RUNNER_TEMP/resources.start"
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Download compiler test timings
@@ -413,6 +566,20 @@ jobs:
           path: ${{ runner.temp }}/compiler-test-timings.json
           if-no-files-found: error
           retention-days: 14
+      - name: Measurement only - resource summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/resources.log" "$RUNNER_TEMP/resources.start" <<'PY'
+          import sys
+          rows=[list(map(int,l.split())) for l in open(sys.argv[1]) if len(l.split())==5]
+          start=dict(kv.split('=') for kv in open(sys.argv[2]).read().split())
+          hz=100; cores=int(start['cores'])
+          busy=(rows[-1][1]-rows[0][1])/hz; idle=(rows[-1][2]-rows[0][2])/hz
+          print(f"RESOURCES cores={cores} wall_s={rows[-1][0]-rows[0][0]} cpu_busy_s={busy:.0f} cpu_busy_pct={100*busy/max(busy+idle,1):.0f} "
+                f"peak_mem_used_gb={max(r[3] for r in rows)/1048576:.2f} mem_total_gb={int(start['mem_total_kb'])/1048576:.1f} "
+                f"disk_grew_gb={(max(r[4] for r in rows)-int(start['disk_used_kb_at_start']))/1048576:.2f}")
+          PY
 
   host-tools:
     needs: impact
@@ -489,6 +656,16 @@ jobs:
     outputs:
       version: ${{ needs.package.outputs.version }}
     steps:
+      - name: Measurement only - start resource sampler
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/resources.log"
+          nohup bash -c 'while true; do
+            read -r _ u n s i w q sq st _ < /proc/stat
+            m=$(awk "/MemTotal/{t=\$2}/MemAvailable/{a=\$2}END{print t-a}" /proc/meminfo)
+            d=$(df -k --output=used / | tail -1)
+            echo "$(date +%s) $((u+n+s+q+sq+st)) $((i+w)) $m $d"; sleep 5; done' > "$log" 2>/dev/null &
+          echo "cores=$(nproc) mem_total_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo) disk_used_kb_at_start=$(df -k --output=used / | tail -1)" > "$RUNNER_TEMP/resources.start"
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -573,6 +750,20 @@ jobs:
           path: ${{ runner.temp }}/candidate-receipt.json
           if-no-files-found: error
           retention-days: 14
+      - name: Measurement only - resource summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/resources.log" "$RUNNER_TEMP/resources.start" <<'PY'
+          import sys
+          rows=[list(map(int,l.split())) for l in open(sys.argv[1]) if len(l.split())==5]
+          start=dict(kv.split('=') for kv in open(sys.argv[2]).read().split())
+          hz=100; cores=int(start['cores'])
+          busy=(rows[-1][1]-rows[0][1])/hz; idle=(rows[-1][2]-rows[0][2])/hz
+          print(f"RESOURCES cores={cores} wall_s={rows[-1][0]-rows[0][0]} cpu_busy_s={busy:.0f} cpu_busy_pct={100*busy/max(busy+idle,1):.0f} "
+                f"peak_mem_used_gb={max(r[3] for r in rows)/1048576:.2f} mem_total_gb={int(start['mem_total_kb'])/1048576:.1f} "
+                f"disk_grew_gb={(max(r[4] for r in rows)-int(start['disk_used_kb_at_start']))/1048576:.2f}")
+          PY
 
   runtime-pack-hosts:
     needs: [impact, verify-packages]
@@ -737,6 +928,16 @@ jobs:
     timeout-minutes: 60
     name: DoomSharp / every preset
     steps:
+      - name: Measurement only - start resource sampler
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/resources.log"
+          nohup bash -c 'while true; do
+            read -r _ u n s i w q sq st _ < /proc/stat
+            m=$(awk "/MemTotal/{t=\$2}/MemAvailable/{a=\$2}END{print t-a}" /proc/meminfo)
+            d=$(df -k --output=used / | tail -1)
+            echo "$(date +%s) $((u+n+s+q+sq+st)) $((i+w)) $m $d"; sleep 5; done' > "$log" 2>/dev/null &
+          echo "cores=$(nproc) mem_total_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo) disk_used_kb_at_start=$(df -k --output=used / | tail -1)" > "$RUNNER_TEMP/resources.start"
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Read the DoomSharp pin
@@ -789,6 +990,21 @@ jobs:
   # Open-source packages as published, each pinned to the version it was tested
   # with, built from the candidate packages: every program must print what
   # desktop .NET prints, on wasm32 and wasm64, in Debug and Release.
+      - name: Measurement only - resource summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/resources.log" "$RUNNER_TEMP/resources.start" <<'PY'
+          import sys
+          rows=[list(map(int,l.split())) for l in open(sys.argv[1]) if len(l.split())==5]
+          start=dict(kv.split('=') for kv in open(sys.argv[2]).read().split())
+          hz=100; cores=int(start['cores'])
+          busy=(rows[-1][1]-rows[0][1])/hz; idle=(rows[-1][2]-rows[0][2])/hz
+          print(f"RESOURCES cores={cores} wall_s={rows[-1][0]-rows[0][0]} cpu_busy_s={busy:.0f} cpu_busy_pct={100*busy/max(busy+idle,1):.0f} "
+                f"peak_mem_used_gb={max(r[3] for r in rows)/1048576:.2f} mem_total_gb={int(start['mem_total_kb'])/1048576:.1f} "
+                f"disk_grew_gb={(max(r[4] for r in rows)-int(start['disk_used_kb_at_start']))/1048576:.2f}")
+          PY
+
   open-source-suts:
     needs: [impact, verify-packages]
     if: false # measurement only
@@ -796,6 +1012,16 @@ jobs:
     timeout-minutes: 90
     name: Open-source systems / desktop parity
     steps:
+      - name: Measurement only - start resource sampler
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/resources.log"
+          nohup bash -c 'while true; do
+            read -r _ u n s i w q sq st _ < /proc/stat
+            m=$(awk "/MemTotal/{t=\$2}/MemAvailable/{a=\$2}END{print t-a}" /proc/meminfo)
+            d=$(df -k --output=used / | tail -1)
+            echo "$(date +%s) $((u+n+s+q+sq+st)) $((i+w)) $m $d"; sleep 5; done' > "$log" 2>/dev/null &
+          echo "cores=$(nproc) mem_total_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo) disk_used_kb_at_start=$(df -k --output=used / | tail -1)" > "$RUNNER_TEMP/resources.start"
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Install .NET SDK
@@ -829,6 +1055,20 @@ jobs:
             ${{ runner.temp }}/open-source-suts/*/*/run*.log
           if-no-files-found: ignore
           retention-days: 14
+      - name: Measurement only - resource summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/resources.log" "$RUNNER_TEMP/resources.start" <<'PY'
+          import sys
+          rows=[list(map(int,l.split())) for l in open(sys.argv[1]) if len(l.split())==5]
+          start=dict(kv.split('=') for kv in open(sys.argv[2]).read().split())
+          hz=100; cores=int(start['cores'])
+          busy=(rows[-1][1]-rows[0][1])/hz; idle=(rows[-1][2]-rows[0][2])/hz
+          print(f"RESOURCES cores={cores} wall_s={rows[-1][0]-rows[0][0]} cpu_busy_s={busy:.0f} cpu_busy_pct={100*busy/max(busy+idle,1):.0f} "
+                f"peak_mem_used_gb={max(r[3] for r in rows)/1048576:.2f} mem_total_gb={int(start['mem_total_kb'])/1048576:.1f} "
+                f"disk_grew_gb={(max(r[4] for r in rows)-int(start['disk_used_kb_at_start']))/1048576:.2f}")
+          PY
 
   browser-hosts:
     needs: [impact, verify-packages]
@@ -927,6 +1167,16 @@ jobs:
     needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, verify-packages, runtime-pack-hosts, browser-hosts, doomsharp, open-source-suts]
     runs-on: ubuntu-24.04
     steps:
+      - name: Measurement only - start resource sampler
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/resources.log"
+          nohup bash -c 'while true; do
+            read -r _ u n s i w q sq st _ < /proc/stat
+            m=$(awk "/MemTotal/{t=\$2}/MemAvailable/{a=\$2}END{print t-a}" /proc/meminfo)
+            d=$(df -k --output=used / | tail -1)
+            echo "$(date +%s) $((u+n+s+q+sq+st)) $((i+w)) $m $d"; sleep 5; done' > "$log" 2>/dev/null &
+          echo "cores=$(nproc) mem_total_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo) disk_used_kb_at_start=$(df -k --output=used / | tail -1)" > "$RUNNER_TEMP/resources.start"
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Verify required gates
@@ -983,3 +1233,18 @@ jobs:
           path: ${{ runner.temp }}/ci-qualification.json
           if-no-files-found: error
           retention-days: 14
+      - name: Measurement only - resource summary
+        if: always()
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/resources.log" "$RUNNER_TEMP/resources.start" <<'PY'
+          import sys
+          rows=[list(map(int,l.split())) for l in open(sys.argv[1]) if len(l.split())==5]
+          start=dict(kv.split('=') for kv in open(sys.argv[2]).read().split())
+          hz=100; cores=int(start['cores'])
+          busy=(rows[-1][1]-rows[0][1])/hz; idle=(rows[-1][2]-rows[0][2])/hz
+          print(f"RESOURCES cores={cores} wall_s={rows[-1][0]-rows[0][0]} cpu_busy_s={busy:.0f} cpu_busy_pct={100*busy/max(busy+idle,1):.0f} "
+                f"peak_mem_used_gb={max(r[3] for r in rows)/1048576:.2f} mem_total_gb={int(start['mem_total_kb'])/1048576:.1f} "
+                f"disk_grew_gb={(max(r[4] for r in rows)-int(start['disk_used_kb_at_start']))/1048576:.2f}")
+          PY
+
