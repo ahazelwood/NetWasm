@@ -537,6 +537,42 @@ public sealed class CodeSplittingCompilationTests
         }
         """;
 
+    // Calls the build cannot split, each reported: a body made before the call, a forwarder whose attribute names a
+    // parameter it does not have, and a forwarder's argument after the body that is not a simple value.
+    private const string RefusedCallsSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using System.Threading.Tasks;
+        using NetWasm.Splitting;
+
+        public static class Lazy
+        {
+            [LazyLoadForwarder("piece", "missing")]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static Task<int> Misnamed(string piece, Func<int> body) => LazyModule.LoadAsync(piece, body);
+
+            [LazyLoadForwarder(nameof(piece), nameof(body))]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static Task<int> WithFallback(string piece, Func<int> body, int fallback) =>
+                LazyModule.LoadAsync(piece, body);
+        }
+
+        public static class EntryPoint
+        {
+            private static T Wait<T>(Task<T> task) => task.GetAwaiter().GetResult();
+
+            public static int Run(int input)
+            {
+                Func<int> made = () => input + 1;
+                var early = Wait(LazyModule.LoadAsync("early", made));
+                var misnamed = Wait(Lazy.Misnamed("misnamed", () => 20));
+                int kept;
+                var fallback = Wait(Lazy.WithFallback("fallback", () => 300, kept = input));
+                return early + misnamed + fallback + kept - input;
+            }
+        }
+        """;
+
     // A forwarder whose piece parameter follows another string: the name is the argument right before the body, so
     // a constant label before a piece name held in a local is not taken for the name.
     private const string LabeledForwarderSource = """
@@ -712,6 +748,21 @@ public sealed class CodeSplittingCompilationTests
         Assert.Equal(2, warnings.Count(message => message.Contains("not a constant string", StringComparison.Ordinal)));
         Assert.Single(warnings, message => message.Contains("'Upper' is not", StringComparison.Ordinal));
         Assert.Equal(18, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [], assets.Directory, 5, WasmTarget.Wasm32, split.StaticDataEnd));
+    }
+
+    [Fact]
+    public void CallsTheBuildCannotSplitAreReportedAndStayInTheMainModule()
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var split = Compile(assets, "SplitRefused", RefusedCallsSource, split: true, logs: logs);
+        Assert.Empty(split.Pieces);
+        var warnings = logs.Entries.Where(entry => entry.Id.Name == "NW1022").Select(entry => entry.Message).ToArray();
+        Assert.Single(warnings, message => message.Contains("not a delegate made at the call", StringComparison.Ordinal));
+        Assert.Single(warnings, message => message.Contains("no parameter named 'missing'", StringComparison.Ordinal));
+        Assert.Single(warnings, message => message.Contains("not a simple value", StringComparison.Ordinal));
+        Assert.Equal(326, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
             split.ApplicationModule, [], assets.Directory, 5, WasmTarget.Wasm32, split.StaticDataEnd));
     }
 
