@@ -298,6 +298,31 @@ public sealed class CompileCliCommandTests
         Assert.Equal(["nwc timings: metadata 100 ms, early cutoff 40 ms, analysis 1,060 ms; total 1,250 ms"], harness.Console.Lines);
     }
 
+    // Each stage has its own name, a stage that ran twice is written once with its time summed, a stage nwc does not
+    // know is written as the enum names it, and a compile that did not succeed says how it ended.
+    [Fact]
+    public void TimingsNameEveryStageAndAnOutcomeOtherThanSuccess()
+    {
+        static CompilerStageMetrics Stage(CompilerMetricStage stage, int milliseconds) =>
+            new(stage, TimeSpan.FromMilliseconds(milliseconds), ImmutableDictionary<string, long>.Empty);
+
+        var line = NwcTimingsObserver.Format(new CompilerMetricsReport(CompilerMetricsOutcome.Failed, "emission",
+            TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100), TimeSpan.Zero,
+            [
+                .. Enum.GetValues<CompilerMetricStage>().Select(stage => Stage(stage, 1)),
+                Stage(CompilerMetricStage.Analysis, 2),
+                Stage((CompilerMetricStage)99, 3),
+            ]));
+
+        Assert.Equal(
+            "nwc timings: initialization 1 ms, metadata 1 ms, preparation 1 ms, analysis 3 ms, layouts 1 ms, " +
+            "root maps 1 ms, emission 1 ms, complexity 1 ms, validation 1 ms, interop manifest 1 ms, results 1 ms, " +
+            "failure report 1 ms, early cutoff 1 ms, 99 3 ms; total 100 ms (failed)",
+            line);
+        Assert.Throws<ArgumentNullException>(() => new NwcTimingsObserver(null!));
+        Assert.Throws<ArgumentNullException>(() => new NwcTimingsObserver(new LinesConsole()).Report(null!));
+    }
+
     [Fact]
     public void WithoutTimingsTheCompileHasNoObserver()
     {
