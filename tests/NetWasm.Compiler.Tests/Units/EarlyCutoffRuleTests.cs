@@ -10,6 +10,8 @@ using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Symbols;
+using NetWasm.Compiler.Tests.Symbols;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
@@ -206,6 +208,57 @@ public sealed class SymbolRenamingTests
     private const int IdAddress = Descriptor + SidecarDescriptor.BuildIdOffset;
     private static readonly byte[] From = [1, 2, 3, 4];
     private static readonly byte[] To = [9, 8, 7, 6];
+
+    private static readonly string LastId = new('a', SymbolSidecarWriter.BuildIdLength);
+    private static readonly ImmutableArray<WasmStackTraceSymbol> LastNames = [new(1, "App::Run")];
+
+    private static KeptCompilationFacts Facts(byte[]? typeSymbols, byte[]? methodSymbols, byte[]? digest = null) =>
+        new("", 0, new(1, "wasm32", new(0, 1, 0), new(4, 0, 0, 0, 0, 0, 0), [], []), [], [], null, false,
+            typeSymbols, methodSymbols)
+        {
+            TypeSymbolsDigest = digest,
+        };
+
+    private static byte[] MethodSidecar(ImmutableArray<WasmStackTraceSymbol> names) =>
+        new SymbolSidecarWriter().Write(SymbolSidecarKind.Method, LastId,
+            [.. names.Select(symbol => new SymbolSidecarEntry(symbol.Id, [symbol.Name]))]).Bytes;
+
+    // The names a compile served from the last one would give: unchanged names keep the last compile's sidecars and
+    // module; moved ones take the build ID again over the type names' digest, which a compile kept without sidecars
+    // or, for moved names, without the digest cannot give, so the cutoff declines.
+    [Fact]
+    public void TheRenamingKeepsUnchangedNamesAndDeclinesWhatItCannotTakeAgain()
+    {
+        var types = new SymbolSidecarWriter().Write(SymbolSidecarKind.Type, LastId, [new(1, ["App", "", "App", "App"])]).Bytes;
+        var methods = MethodSidecar(LastNames);
+        var writer = new SymbolSidecarWriter();
+        var ids = new FixedBuildId(new string('b', SymbolSidecarWriter.BuildIdLength));
+        ImmutableArray<WasmStackTraceSymbol> moved = [new(1, "App::Run (moved)")];
+
+        Assert.Null(SymbolRenaming.Of(Facts(types, null), LastNames, ids, writer));
+        Assert.Null(SymbolRenaming.Of(Facts(types, [1, 2, 3]), LastNames, ids, writer));
+        Assert.Null(SymbolRenaming.Of(Facts(null, methods), LastNames, ids, writer));
+        var unchanged = SymbolRenaming.Of(Facts(types, methods), LastNames, ids, writer);
+        Assert.False(unchanged!.Moved);
+        Assert.Same(methods, unchanged.Facts.MethodSymbols);
+        Assert.Null(SymbolRenaming.Of(Facts(types, methods), moved, ids, writer));
+        var renamed = SymbolRenaming.Of(Facts(types, methods, digest: [7]), moved, ids, writer);
+        Assert.True(renamed!.Moved);
+        Assert.Equal(ids.Id, SymbolSidecarContents.Read(renamed.Facts.TypeSymbols!).BuildId);
+        Assert.Equal(ids.Id, SymbolSidecarContents.Read(renamed.Facts.MethodSymbols!).BuildId);
+
+        // Applied, nothing moved leaves the module as it is; a moved ID the module does not hold declines.
+        var module = ModuleWithData((Descriptor, [0, 0, 0, 0, 2, 0, 0, 0, 5, 5, 5, 5]));
+        Assert.Same(module, SymbolRenaming.Apply(unchanged, module, Descriptor));
+        Assert.Null(SymbolRenaming.Apply(renamed, module, Descriptor));
+    }
+
+    private sealed class FixedBuildId(string id) : ISymbolBuildIdCalculator
+    {
+        public string Id { get; } = id;
+
+        public string Calculate(ImmutableArray<byte> typeSymbolsDigest, ImmutableArray<WasmStackTraceSymbol> methodSymbols) => Id;
+    }
 
     [Fact]
     public void TheDescriptorsIdIsRenamedInPlace()
