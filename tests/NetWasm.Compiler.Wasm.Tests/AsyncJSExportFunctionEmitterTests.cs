@@ -415,6 +415,52 @@ public sealed class AsyncJSExportFunctionEmitterTests
         Assert.Equal<byte>([WasmOpcodes.Call, conversion, WasmOpcodes.End], body[^3..]);
     }
 
+    // At a JavaScript boundary a nullable result is written as its record to a value frame, whose address the
+    // reader returns once it has left the frame, so the host reads the record before calling in again.
+    [Fact]
+    public void ResultEmitterWritesANullableResultsRecordToAValueFrame()
+    {
+        var layouts = new RecordingLayoutProvider();
+        var result = CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(Assembly, "System", "Nullable`1", isValueType: true),
+            [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]);
+        var binding = CreateBinding(new FakeProgram(), CliValueKind.I4) with
+        {
+            Return = new JavaScriptAsyncReturn(JavaScriptAsyncReturnKind.Task, result),
+        };
+        var runtimeImports = WasmRuntimeImports.CreateCatalog();
+        var emitter = new AsyncJSExportResultEmitter(
+            layouts,
+            layouts,
+            runtimeImports,
+            CreateAddressInstructions(layouts),
+            new JavaScriptNullableEmitter(layouts, layouts, CreateAddressInstructions(layouts)),
+            new GeneratedFunctionWriterFactory());
+
+        var body = ((IAsyncJSExportResultEmitter)emitter).Emit(
+            binding, new InteropImportPlan([], default, default, default, default));
+
+        byte[] Call(RuntimeImportSymbol symbol) =>
+            [WasmOpcodes.Call, .. Leb((uint)runtimeImports.Resolve(symbol))];
+        byte[] enter = [.. Call(RuntimeImportSymbol.ValueFrameEnter), WasmOpcodes.LocalSet, 2];
+        byte[] leave = [WasmOpcodes.LocalGet, 2, .. Call(RuntimeImportSymbol.ValueFrameLeave), WasmOpcodes.LocalGet, 2, WasmOpcodes.End];
+        Assert.True(body.AsSpan().IndexOf(enter) >= 0, "the record's value frame is not entered");
+        Assert.Equal(leave, body[^leave.Length..]);
+    }
+
+    private static byte[] Leb(uint value)
+    {
+        var bytes = new List<byte>();
+        do
+        {
+            var next = (byte)(value & 0x7f);
+            value >>= 7;
+            bytes.Add(value == 0 ? next : (byte)(next | 0x80));
+        }
+        while (value != 0);
+        return [.. bytes];
+    }
+
     [Fact]
     public void ResultEmitterRejectsAResultlessTask()
     {

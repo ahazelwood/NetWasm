@@ -58,6 +58,38 @@ public sealed class AsyncJSImportCompletionEmitterTests
         Assert.Contains(Call(imports.Resolve(RuntimeImportSymbol.HandleRelease)), Calls(body));
     }
 
+    // An object result arrives as a host handle that CoreLib's conversion turns into the managed value; a nullable one
+    // as its presence and value, written to its struct in a value frame. Either is what SetResult receives.
+    [Theory]
+    [InlineData("object")]
+    [InlineData("int?")]
+    public void ResolveEmitterConvertsAnObjectOrNullableResult(string kind)
+    {
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var result = kind == "object"
+            ? CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false)
+            : CliTypeIdentity.GenericInstantiation(
+                CliTypeIdentity.Named(Assembly, "System", "Nullable`1", isValueType: true),
+                [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]);
+        var binding = CreateBinding(kind == "object" ? CliValueKind.ManagedReference : CliValueKind.ManagedAddress) with
+        {
+            Return = new(JavaScriptAsyncReturnKind.Task, result),
+        };
+        const byte conversion = 99;
+        var interop = EmptyInteropImports() with
+        {
+            Conversions = ImmutableDictionary<string, int>.Empty.Add("ToObject", conversion),
+        };
+
+        var body = ((IAsyncJSImportResolveEmitter)CreateResolveEmitter(new RecordingLayoutProvider(), imports)).Emit(
+            binding, CreateFunctionIndices(), interop);
+
+        var calls = Calls(body);
+        Assert.Equal(kind == "object", calls.Contains(conversion));
+        Assert.Equal(kind == "int?", calls.Contains(Call(imports.Resolve(RuntimeImportSymbol.ValueFrameEnter))));
+        Assert.Contains(Call(imports.Resolve(RuntimeImportSymbol.HandleRelease)), calls);
+    }
+
     [Theory]
     [InlineData("string")]
     [InlineData("f64[]")]
