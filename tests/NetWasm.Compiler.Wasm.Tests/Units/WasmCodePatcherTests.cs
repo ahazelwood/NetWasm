@@ -83,6 +83,84 @@ public sealed class WasmCodePatcherTests
         Assert.Null(WasmCodePatcher.ReplaceBodies(module, new Dictionary<int, byte[]>()));
     }
 
+    // A data section of four segments: passive "ab"; active at i32 16 "cdef"; active in memory 0 named, at i64 32,
+    // "gh"; active at i32 -64 (a negative offset, sign-extended) "ij". The bytes start at module offset 13.
+    private static readonly byte[] Data =
+    [
+        0x04,
+        0x01, 0x02, (byte)'a', (byte)'b',
+        0x00, 0x41, 0x10, 0x0B, 0x04, (byte)'c', (byte)'d', (byte)'e', (byte)'f',
+        0x02, 0x00, 0x42, 0x20, 0x0B, 0x02, (byte)'g', (byte)'h',
+        0x00, 0x41, 0x40, 0x0B, 0x02, (byte)'i', (byte)'j',
+    ];
+
+    // The program's bytes at an address lie in the module where an active data segment of memory 0 holds them all.
+    [Theory]
+    [InlineData(16, 4, 'c')]
+    [InlineData(18, 2, 'e')]
+    [InlineData(32, 2, 'g')]
+    [InlineData(-64, 2, 'i')]
+    public void FindsTheBytesAnActiveSegmentHolds(long address, int length, char first)
+    {
+        byte[] module = [.. Header, .. Section(0x0A, 0x00), .. Section(0x0B, Data)];
+
+        var offset = WasmCodePatcher.DataOffset(module, address, length);
+
+        Assert.NotNull(offset);
+        Assert.Equal((byte)first, module[offset.Value]);
+    }
+
+    // Bytes no active segment holds whole, or a module that is not one, have no offset.
+    [Theory]
+    [InlineData("passive only")]
+    [InlineData("past a segment")]
+    [InlineData("negative length")]
+    [InlineData("not a module")]
+    [InlineData("no data")]
+    [InlineData("section past the module")]
+    [InlineData("no count")]
+    [InlineData("unknown flags")]
+    [InlineData("no memory")]
+    [InlineData("no offset")]
+    [InlineData("other offset")]
+    [InlineData("no end")]
+    [InlineData("other end")]
+    [InlineData("overlong offset")]
+    [InlineData("cut offset")]
+    [InlineData("no length")]
+    [InlineData("long data")]
+    public void HasNoOffsetForBytesNoSegmentHoldsOrAMalformedModule(string damage)
+    {
+        var (address, length) = damage switch
+        {
+            "passive only" => (0L, 2),
+            "past a segment" => (18L, 3),
+            "negative length" => (16L, -1),
+            _ => (16L, 1),
+        };
+        byte[] module = damage switch
+        {
+            "not a module" => [1, 2, 3, 4, 5, 6, 7, 8, 9],
+            "no data" => [.. Header, .. Section(0x0A, 0x00)],
+            "section past the module" => [.. Header, 0x0B, 0x09, 0x01],
+            "no count" => [.. Header, .. Section(0x0B, 0x80)],
+            "unknown flags" => [.. Header, .. Section(0x0B, 0x01, 0x03)],
+            "no memory" => [.. Header, .. Section(0x0B, 0x01, 0x02)],
+            "no offset" => [.. Header, .. Section(0x0B, 0x01, 0x00)],
+            "other offset" => [.. Header, .. Section(0x0B, 0x01, 0x00, 0x23, 0x00, 0x0B, 0x00)],
+            "no end" => [.. Header, .. Section(0x0B, 0x01, 0x00, 0x41, 0x10)],
+            "other end" => [.. Header, .. Section(0x0B, 0x01, 0x00, 0x41, 0x10, 0x01, 0x00)],
+            "overlong offset" => [.. Header, .. Section(0x0B, 0x01, 0x00, 0x42,
+                0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x0B, 0x00)],
+            "cut offset" => [.. Header, .. Section(0x0B, 0x01, 0x00, 0x41, 0x80)],
+            "no length" => [.. Header, .. Section(0x0B, 0x01, 0x00, 0x41, 0x10, 0x0B)],
+            "long data" => [.. Header, .. Section(0x0B, 0x01, 0x00, 0x41, 0x10, 0x0B, 0x05, 0x01)],
+            _ => [.. Header, .. Section(0x0B, Data)],
+        };
+
+        Assert.Null(WasmCodePatcher.DataOffset(module, address, length));
+    }
+
     [Theory]
     [InlineData("code count")]
     [InlineData("long body")]
