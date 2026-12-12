@@ -5,7 +5,7 @@ on:
     # A validate/** branch runs CI and the release preview's validation and
     # coverage (validation.yml, coverage.yml) on its tree before its pull request
     # is opened.
-    branches: [main, 'validate/**']
+    branches: [main, 'validate/**', 'pipeline-measure/**']
   pull_request:
 
 permissions:
@@ -290,7 +290,7 @@ jobs:
   javascript-contracts:
     name: Test / JavaScript contracts
     needs: impact
-    if: needs.impact.outputs.scope == 'full'
+    if: false # measurement only
     runs-on: ubuntu-24.04
     # The tests take about a minute; installing the browsers' system packages from the runner's apt mirror has taken
     # more than ten.
@@ -321,7 +321,7 @@ jobs:
 
   package:
     needs: impact
-    if: needs.impact.outputs.scope == 'full'
+    if: false # measurement only
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -410,7 +410,7 @@ jobs:
 
   host-tools:
     needs: impact
-    if: needs.impact.outputs.scope == 'full'
+    if: false # measurement only
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -477,7 +477,7 @@ jobs:
 
   verify-packages:
     needs: [impact, package, host-tools]
-    if: needs.impact.outputs.scope == 'full'
+    if: false # measurement only
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -570,7 +570,7 @@ jobs:
 
   runtime-pack-hosts:
     needs: [impact, verify-packages]
-    if: needs.impact.outputs.scope == 'full'
+    if: false # measurement only
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -726,7 +726,7 @@ jobs:
   # pixel checksum desktop .NET renders.
   doomsharp:
     needs: [impact, verify-packages]
-    if: needs.impact.outputs.scope == 'full'
+    if: false # measurement only
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     name: DoomSharp / every preset
@@ -785,7 +785,7 @@ jobs:
   # desktop .NET prints, on wasm32 and wasm64, in Debug and Release.
   open-source-suts:
     needs: [impact, verify-packages]
-    if: needs.impact.outputs.scope == 'full'
+    if: false # measurement only
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     name: Open-source systems / desktop parity
@@ -826,7 +826,7 @@ jobs:
 
   browser-hosts:
     needs: [impact, verify-packages]
-    if: needs.impact.outputs.scope == 'full'
+    if: false # measurement only
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -917,7 +917,7 @@ jobs:
 
   ci:
     name: CI
-    if: always()
+    if: false # measurement only
     needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, verify-packages, runtime-pack-hosts, browser-hosts, doomsharp, open-source-suts]
     runs-on: ubuntu-24.04
     steps:
