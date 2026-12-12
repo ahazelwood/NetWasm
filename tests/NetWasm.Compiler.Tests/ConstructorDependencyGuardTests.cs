@@ -10,7 +10,8 @@ namespace NetWasm.Compiler.Tests;
 
 // Every collaborator a compiler actor takes is required: its constructor rejects
 // each missing one by name. A placeholder stands in for each other parameter, so
-// each guard is reached in turn.
+// each guard is reached in turn. A collaborator the constructor declares optional,
+// with null as its default, may be left out instead.
 public sealed class ConstructorDependencyGuardTests
 {
     // Actors live in the compiler and in the assemblies it composes.
@@ -145,12 +146,41 @@ public sealed class ConstructorDependencyGuardTests
             var parameters = constructor.GetParameters();
             for (var index = 0; index < parameters.Length; index++)
             {
-                if (!parameters[index].ParameterType.IsValueType)
+                if (!parameters[index].ParameterType.IsValueType && !IsOptional(parameters[index]))
                     data.Add(name, index);
             }
         }
         return data;
     }
+
+    public static TheoryData<string, int> OptionalDependencies()
+    {
+        var data = new TheoryData<string, int>();
+        foreach (var name in Actors)
+        {
+            var parameters = Constructor(name).GetParameters();
+            for (var index = 0; index < parameters.Length; index++)
+            {
+                if (!parameters[index].ParameterType.IsValueType && IsOptional(parameters[index]))
+                    data.Add(name, index);
+            }
+        }
+        return data;
+    }
+
+    // An optional collaborator left out: the actor is built without it.
+    [Theory]
+    [MemberData(nameof(OptionalDependencies))]
+    public void ConstructorsAcceptAnOptionalDependencyLeftOut(string actor, int missing)
+    {
+        var constructor = Constructor(actor);
+        var arguments = constructor.GetParameters().Select(static parameter => Placeholder(parameter.ParameterType)).ToArray();
+        arguments[missing] = null;
+
+        Assert.NotNull(constructor.Invoke(arguments));
+    }
+
+    private static bool IsOptional(ParameterInfo parameter) => parameter.HasDefaultValue && parameter.DefaultValue is null;
 
     [Theory]
     [MemberData(nameof(MissingDependencies))]
