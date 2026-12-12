@@ -537,6 +537,44 @@ public sealed class CodeSplittingCompilationTests
         }
         """;
 
+    // A forwarder whose arguments after the body are a call's result and a new object: each is read back as the one
+    // value it leaves, so the call splits.
+    private const string TrailingCallsSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using System.Threading.Tasks;
+        using NetWasm.Splitting;
+
+        public sealed class Options
+        {
+            public Options(int size) => Size = size;
+            public int Size { get; }
+        }
+
+        public static class Parts
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Draw(int points) => points * 7;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Pick(int value) => value + 1;
+        }
+
+        public static class Lazy
+        {
+            [LazyLoadForwarder(nameof(piece), nameof(body))]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static Task<int> Load(string piece, Func<int> body, Options options, int extra) =>
+                options.Size + extra > 0 ? LazyModule.LoadAsync(piece, body) : Task.FromResult(0);
+        }
+
+        public static class EntryPoint
+        {
+            public static int Run(int input) =>
+                Lazy.Load("charts", () => Parts.Draw(input), new Options(input), Parts.Pick(input)).GetAwaiter().GetResult();
+        }
+        """;
+
     // Calls the build cannot split, each reported: a body made before the call, a forwarder whose attribute names a
     // parameter it does not have, and a forwarder's argument after the body that is not a simple value.
     private const string RefusedCallsSource = """
@@ -749,6 +787,18 @@ public sealed class CodeSplittingCompilationTests
         Assert.Single(warnings, message => message.Contains("'Upper' is not", StringComparison.Ordinal));
         Assert.Equal(18, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
             split.ApplicationModule, [], assets.Directory, 5, WasmTarget.Wasm32, split.StaticDataEnd));
+    }
+
+    [Fact]
+    public void AForwarderSplitsWhenItsArgumentsAfterTheBodyAreACallAndANewObject()
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var split = Compile(assets, "SplitTrailing", TrailingCallsSource, split: true, logs: logs);
+        Assert.Equal(["charts"], split.Pieces.Select(piece => piece.Name));
+        Assert.DoesNotContain(logs.Entries, entry => entry.Id.Name == "NW1022");
+        Assert.Equal(35, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(split.ApplicationModule,
+            split.Pieces.Select(piece => piece.Module).ToArray(), assets.Directory, 5, WasmTarget.Wasm32, split.StaticDataEnd));
     }
 
     [Fact]
