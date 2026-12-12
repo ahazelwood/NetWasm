@@ -63,10 +63,8 @@ public sealed class CompilationMetricsIntegrationTests
         var report = Assert.Single(observer.Reports);
         Assert.Equal(CompilerMetricsOutcome.Succeeded, report.Outcome);
         Assert.Null(report.FailedStage);
-        Assert.Equal(
-            Enum.GetValues<CompilerMetricStage>().Where(stage =>
-                stage != CompilerMetricStage.FailureReporting),
-            report.Stages.Select(stage => stage.Stage));
+        // A full compile: the early cutoff is tried only by a module compile that keeps its units.
+        Assert.Equal(FullCompileStages(), report.Stages.Select(stage => stage.Stage));
         Assert.Equal(
             report.StageDuration,
             report.Stages.Aggregate(TimeSpan.Zero, (total, stage) => total + stage.Duration));
@@ -80,6 +78,48 @@ public sealed class CompilationMetricsIntegrationTests
             .Counters["moduleBytes"] > 0);
         Assert.Equal(Enum.GetValues<CompilerProgressStage>().Where(stage => stage != CompilerProgressStage.Failed),
             progress.Stages);
+    }
+
+    // A module compile that keeps its units tries the early cutoff after preparation. The first
+    // has no earlier compile to patch, so the cutoff declines and the compile runs in full; the
+    // next, with nothing edited, is served by the cutoff and ends with it.
+    [Fact]
+    public void AModuleCompileReportsTheEarlyCutoffWhereItTriesIt()
+    {
+        using var assets = TestAssets.Create();
+        using var provider = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
+        var compiler = provider.GetRequiredService<INetWasmModuleCompiler>();
+        var options = CompilerTestSupport.Options(assets, []) with
+        {
+            Optimization = NetWasm.Compiler.ComponentModel.FinalWasmOptimization.O0,
+            IntermediateOutputPath = Path.Combine(assets.Directory, "obj"),
+            CompiledUnits = true,
+        };
+        var declined = new RecordingObserver();
+        var served = new RecordingObserver();
+
+        Assert.False(compiler.Compile(options with { MetricsObserver = declined }).PatchedLastCompile);
+        Assert.True(compiler.Compile(options with { MetricsObserver = served }).PatchedLastCompile);
+
+        var full = FullCompileStages();
+        full.Insert(full.IndexOf(CompilerMetricStage.Analysis), CompilerMetricStage.EarlyCutoff);
+        var fullReport = Assert.Single(declined.Reports);
+        Assert.Equal(CompilerMetricsOutcome.Succeeded, fullReport.Outcome);
+        Assert.Equal(full, fullReport.Stages.Select(stage => stage.Stage));
+        var servedReport = Assert.Single(served.Reports);
+        Assert.Equal(CompilerMetricsOutcome.Succeeded, servedReport.Outcome);
+        Assert.Equal(
+            [
+                CompilerMetricStage.Initialization,
+                CompilerMetricStage.Metadata,
+                CompilerMetricStage.Preparation,
+                CompilerMetricStage.EarlyCutoff,
+            ],
+            servedReport.Stages.Select(stage => stage.Stage));
+        Assert.True(servedReport.Stages[^1].Counters["moduleBytes"] > 0);
+        Assert.Equal(
+            servedReport.StageDuration,
+            servedReport.Stages.Aggregate(TimeSpan.Zero, (total, stage) => total + stage.Duration));
     }
 
     [Fact]
@@ -133,6 +173,11 @@ public sealed class CompilationMetricsIntegrationTests
         Assert.Equal("metadata", report.FailedStage);
         Assert.Equal(CompilerMetricStage.FailureReporting, report.Stages[^1].Stage);
     }
+
+    // The stages a full compile reports, in order: every stage but the early cutoff and failure reporting.
+    private static List<CompilerMetricStage> FullCompileStages() =>
+        Enum.GetValues<CompilerMetricStage>().Where(stage =>
+            stage is not CompilerMetricStage.FailureReporting and not CompilerMetricStage.EarlyCutoff).ToList();
 
     private sealed class RecordingObserver : ICompilerMetricsObserver
     {
