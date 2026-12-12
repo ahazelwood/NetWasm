@@ -8,6 +8,7 @@ using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.TestInfrastructure;
 
@@ -760,6 +761,74 @@ public sealed class EarlyCutoffDeclineTests
 
         Assert.True(report.Contains("the last compile kept no digest to take its build ID again", StringComparison.Ordinal),
             report);
+    }
+
+    // A program built for the platform world that reads a type's name loads its sidecars through the descriptor in its
+    // module, which holds the build ID.
+    private const string ReadsItsNames = """
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                try
+                {
+                    return Check(input + 59);
+                }
+                catch (System.Exception failure)
+                {
+                    return failure.GetType().Name.Length + (failure.StackTrace?.Length ?? 0);
+                }
+            }
+
+            private static int Check(int value)
+            {
+                if (value > 50) throw new System.InvalidOperationException("large");
+                if (value < -50) throw new System.ArgumentException("small");
+                return value * 2;
+            }
+        }
+        """;
+
+    // A stack-trace build declines where it cannot name the program as the last compile did: a statement hidden from
+    // the debugger, with no instruction changed, numbers the stack-trace symbols apart from the last compile's; and a
+    // kept module that no longer holds the build ID at its descriptor, served unchanged or patched, cannot be renamed.
+    [Theory]
+    [InlineData("hidden line", "the stack-trace symbols changed")]
+    [InlineData("build ID", "the last compile's build ID is not in its module once")]
+    [InlineData("build ID, edited", "the last compile's build ID is not in its module once")]
+    public void AStackTraceBuildThatCannotNameItsProgramAgainIsDeclined(string damage, string reason)
+    {
+        using var assets = TestAssets.Create();
+        var edited = damage == "hidden line"
+            ? ReadsItsNames.Replace("        if (value < -50) throw new System.ArgumentException(\"small\");",
+                "#line hidden\n        if (value < -50) throw new System.ArgumentException(\"small\");\n#line default",
+                StringComparison.Ordinal)
+            : ReadsItsNames.Replace("    public static int Run", "\n    public static int Run", StringComparison.Ordinal);
+        if (damage == "build ID, edited") edited = edited.Replace("value * 2", "value * 3", StringComparison.Ordinal);
+        Assert.NotEqual(ReadsItsNames, edited);
+
+        var report = Compile(assets, ReadsItsNames, edited, units =>
+        {
+            if (damage == "hidden line") return;
+            // The build ID the method sidecar names, overwritten in the module's descriptor.
+            var facts = KeptCompilationFacts.Read(File.ReadAllBytes(Path.Combine(units, "facts.json")))!;
+            var id = facts.MethodSymbols.AsSpan(8, SymbolSidecarWriter.BuildIdLength * sizeof(char)).ToArray();
+            var path = Path.Combine(units, "module.wasm");
+            var module = File.ReadAllBytes(path);
+            var at = module.AsSpan().IndexOf(id);
+            Assert.True(at >= 0, "the kept module holds no build ID");
+            module.AsSpan(at, id.Length).Fill((byte)'0');
+            File.WriteAllBytes(path, module);
+        }, options => options with
+        {
+            Exports = [new RequestedExport("run", "EntryPoint", "Run")],
+            WitPath = Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
+            WitWorld = "netwasm:platform/platform@1.0.0",
+            EmitTypeNames = true,
+            EmitStackTrace = true,
+        }, pdb: true);
+
+        Assert.True(report.Contains(reason, StringComparison.Ordinal), $"{damage}: {report}");
     }
 
     // A compile with type names is served with the last compile's names.
