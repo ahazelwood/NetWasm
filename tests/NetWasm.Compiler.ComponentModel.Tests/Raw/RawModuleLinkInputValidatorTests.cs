@@ -107,6 +107,49 @@ public sealed class RawModuleLinkInputValidatorTests
         Assert.Null(inputs.Request);
     }
 
+    // Each lazily loaded piece names its module and output, every path is the link's own, and a piece's module
+    // exists, before the link's own inputs are read.
+    [Fact]
+    public void RejectsPiecesWithoutPathsWithSharedPathsOrWithoutTheirModule()
+    {
+        var inputs = new RecordingInputs();
+        var validator = CreateValidator(inputs);
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02);
+        foreach (var pieces in new System.Collections.Immutable.ImmutableArray<RawModuleLinkPiece>[]
+        {
+            default, [null!], [new(" ", "piece.out")], [new("piece.wasm", "")],
+            [new("piece.wasm", "output")], [new("./application", "piece.out")],
+            [new("piece.wasm", "piece.out"), new("PIECE.wasm", "other.out")],
+            [new("missing-piece.wasm", "piece.out")],
+        })
+        {
+            Assert.Throws<CompilerException>(() => validator.Validate(request with { Pieces = pieces }));
+        }
+        Assert.Null(inputs.Request);
+    }
+
+    [Fact]
+    public void AcceptsAPieceWhoseModuleExists()
+    {
+        var module = Path.GetTempFileName();
+        try
+        {
+            var inputs = new RecordingInputs();
+            var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+            {
+                Pieces = [new(module, module + ".out")],
+            };
+
+            CreateValidator(inputs).Validate(request);
+
+            Assert.NotNull(inputs.Request);
+        }
+        finally
+        {
+            File.Delete(module);
+        }
+    }
+
     private sealed class RecordingInputs : IComponentCoreModuleInputValidator
     {
         public ComponentCoreModuleLinkRequest? Request { get; private set; }
