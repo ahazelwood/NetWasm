@@ -85,8 +85,7 @@ internal sealed class CodeSplittingPartitioner(
         var lazyModule = FindType(metadata, "LazyModule");
         var lazyHost = FindType(metadata, "LazyModuleHost");
         if (lazyModule is null || lazyHost is null) return CodeSplittingPartition.Empty;
-        var loads = lazyModule.Methods.Where(key => methods.TryGetValue(key, out var method) && method.Name == "LoadAsync")
-            .ToHashSet();
+        var loads = lazyModule.Methods.Where(key => methods[key].Name == "LoadAsync").ToHashSet();
         var library = lazyModule.Methods.Concat(lazyHost.Methods).ToHashSet();
         var notLoaded = lazyHost.Methods.FirstOrDefault(key => methods[key].Name == "ThrowNotLoaded");
         var unknown = lazyHost.Methods.FirstOrDefault(key => methods[key].Name == "Unknown");
@@ -399,7 +398,7 @@ internal sealed class CodeSplittingPartitioner(
             }
             if (piece is null || body is null)
                 return (null, $"it has no parameter named '{(piece is null ? pieceName : bodyName)}'.");
-            if (body != piece + 1)
+            if (body.Value != piece.Value + 1)
                 return (null, $"its body parameter '{bodyName}' does not come right after its piece parameter '{pieceName}'.");
             return (parameterCount - body.Value, null);
         }
