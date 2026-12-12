@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.TestInfrastructure;
 
@@ -738,6 +739,26 @@ public sealed class EarlyCutoffDeclineTests
         }
         var report = File.ReadAllText(Path.Combine(obj, "netwasm-units", "last-inputs.txt"));
         Assert.True(report.Contains("early cutoff: patched 1 of the last compile's functions, and named the lines", StringComparison.Ordinal),
+            report);
+    }
+
+    // Lines that moved are named again by taking the build ID again over the type names' digest the last compile kept;
+    // a compile kept by an earlier nwc, which kept none, is declined.
+    [Fact]
+    public void MovedLinesAreDeclinedWhenTheLastCompileKeptNoDigest()
+    {
+        using var assets = TestAssets.Create();
+        var moved = ReadsItsTrace.Replace("    public static int Run", "\n    public static int Run", StringComparison.Ordinal);
+
+        var report = Compile(assets, ReadsItsTrace, moved, units =>
+        {
+            var path = Path.Combine(units, "facts.json");
+            var text = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path));
+            File.WriteAllText(path, System.Text.RegularExpressions.Regex.Replace(text, ",\"TypeSymbolsDigest\":[^,}]*", ""));
+            Assert.Null(KeptCompilationFacts.Read(File.ReadAllBytes(path))!.TypeSymbolsDigest);
+        }, options => options with { EmitStackTrace = true }, pdb: true);
+
+        Assert.True(report.Contains("the last compile kept no digest to take its build ID again", StringComparison.Ordinal),
             report);
     }
 
