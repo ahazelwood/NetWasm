@@ -832,7 +832,8 @@ jobs:
       fail-fast: false
       matrix:
         host: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64]
-        group: [applications, page, issue-89, code-splitting]
+        # Each host job installs Chromium, Firefox and WebKit before it runs its group: two groups halve the installs.
+        group: [applications, regressions]
         include:
           - host: linux-x64
             runner: ubuntu-24.04
@@ -850,13 +851,9 @@ jobs:
             runner: windows-11-vs2026-arm
             rid: win-arm64
           - group: applications
-            kinds: command worker wit
-          - group: page
-            kinds: page hosts timezone
-          - group: issue-89
-            kinds: issue89-method-group issue89-finalization issue89-static-roots
-          - group: code-splitting
-            kinds: split islands
+            kinds: command worker wit page hosts timezone
+          - group: regressions
+            kinds: issue89-method-group issue89-finalization issue89-static-roots split islands
     runs-on: ${{ matrix.runner }}
     name: Browser / ${{ matrix.host }} / ${{ matrix.group }}
     steps:
