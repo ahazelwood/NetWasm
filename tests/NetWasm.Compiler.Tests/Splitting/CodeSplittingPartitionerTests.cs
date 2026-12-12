@@ -412,6 +412,80 @@ public sealed class CodeSplittingPartitionTests
         Assert.Contains(compiled.Logs.Entries, entry => entry.Message.Contains("'charts' is empty", StringComparison.Ordinal));
     }
 
+    // A body only IL, not C#, writes: one lambda passed to two LoadAsync calls roots both pieces, so it is neither's and
+    // stays in the main module; and a delegate also stored in a field, named by a field instance or by a field the
+    // compile does not define, or not named at all, is reported.
+    [Fact]
+    public void ALambdaTwoPiecesShareStaysInTheMainModuleAndAStoredOneIsReported()
+    {
+        using var compiled = Compiled.Create();
+        var reader = new RewrittenRun(compiled.Bodies, run =>
+        {
+            CilInstruction Find(Func<CilInstruction, bool> match) => run.Instructions.FirstOrDefault(match) ??
+                throw new InvalidOperationException(string.Join("\n", run.Instructions.Select(i => $"{i.Operation} {i.Operand}")));
+            var call = Find(instruction => instruction.Operation == CilOperation.Call &&
+                instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "LoadAsync" });
+            var function = Find(instruction => instruction.Operation == CilOperation.LoadFunction);
+            var constructed = run.Instructions[run.Instructions.IndexOf(function) + 1];
+            var field = compiled.Metadata.Assemblies.SelectMany(assembly => assembly.Fields.Values).First();
+            CilOperand[] stores =
+            [
+                new CilOperand.FieldInstance(new(field, CliTypeIdentity.Named(Assembly, "", "Holder", false), CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference))),
+                new CilOperand.Entity(new(new AssemblyIdentity("Elsewhere"), field.Key.MetadataToken)),
+                new CilOperand.Entity(new(field.Key.Assembly, 0x04FFFFFF)),
+                new CilOperand.None(),
+            ];
+            List<(CilOperation Operation, CilOperand Operand)> code = [];
+            void Load(string piece, CilOperand? store = null)
+            {
+                code.Add((CilOperation.LoadString, new CilOperand.UserString(piece)));
+                code.Add((CilOperation.LoadNull, new CilOperand.None()));
+                code.Add((function.Operation, function.Operand));
+                code.Add((constructed.Operation, constructed.Operand));
+                if (store is not null)
+                {
+                    code.Add((CilOperation.Duplicate, new CilOperand.None()));
+                    code.Add((CilOperation.StoreStaticField, store));
+                }
+                code.Add((call.Operation, call.Operand));
+                code.Add((CilOperation.Pop, new CilOperand.None()));
+            }
+            Load("charts");
+            Load("maps");
+            foreach (var store in stores) Load("stored", store);
+            code.Add((CilOperation.LoadInt32, new CilOperand.ConstantI4(0)));
+            code.Add((CilOperation.Return, new CilOperand.None()));
+            return run with { Instructions = [.. code.Select((op, at) => new CilInstruction(at, at + 1, op.Operation, op.Operand))] };
+        });
+
+        var partition = compiled.Partition(bodies: reader);
+
+        Assert.Equal(["charts", "maps"], partition.Pieces.Select(piece => piece.Name));
+        var lambda = Assert.Single(partition.Pieces[0].Roots);
+        Assert.Equal([lambda], partition.Pieces[1].Roots);
+        Assert.All(partition.Pieces, piece => Assert.DoesNotContain(lambda, piece.Methods));
+        Assert.Equal(4, compiled.Logs.Entries.Count(entry => entry.Message.Contains("also stored in a field", StringComparison.Ordinal)));
+    }
+
+    private static readonly AssemblyIdentity Assembly = new("Partition");
+
+    private sealed class RewrittenRun(IMethodBodyReaderFactory inner, Func<CilMethodBody, CilMethodBody> rewrite) :
+        IMethodBodyReaderFactory
+    {
+        public IMethodBodyReader Create(MetadataCompilationSnapshot snapshot, bool wholeProgramSuspension = false) =>
+            new Reader(inner.Create(snapshot, wholeProgramSuspension), rewrite);
+
+        private sealed class Reader(IMethodBodyReader inner, Func<CilMethodBody, CilMethodBody> rewrite) : IMethodBodyReader
+        {
+            public CilMethodBody ReadMethodBody(MethodDefinitionModel method) => Rewrite(inner.ReadMethodBody(method));
+
+            public CilMethodBody ReadMethodBody(MethodInstanceModel method) => Rewrite(inner.ReadMethodBody(method));
+
+            private CilMethodBody Rewrite(CilMethodBody body) =>
+                body.Method.Name == "Run" && body.Method.Key.Assembly.Name == "Partition" ? rewrite(body) : body;
+        }
+    }
+
     private sealed class Compiled : IDisposable
     {
         private readonly TestAssets _assets;
@@ -456,11 +530,13 @@ public sealed class CodeSplittingPartitionTests
 
         public string MethodName(EntityKey key) => Metadata.Methods.Single(method => method.Key == key).Name;
 
+        public IMethodBodyReaderFactory Bodies => _services.GetRequiredService<IMethodBodyReaderFactory>();
+
         public CodeSplittingPartition Partition(MetadataCompilationSnapshot? metadata = null, ReachableProgram? program = null,
-            ICompilationAnalysisBuilder? analysis = null) =>
+            ICompilationAnalysisBuilder? analysis = null, IMethodBodyReaderFactory? bodies = null) =>
             new CodeSplittingPartitioner(
                     analysis ?? _services.GetRequiredService<ICompilationAnalysisBuilder>(),
-                    _services.GetRequiredService<IMethodBodyReaderFactory>(),
+                    bodies ?? Bodies,
                     _services.GetRequiredService<IMethodInstanceResolverFactory>(),
                     _services.GetRequiredService<ISymbolFormatterFactory>(),
                     new IncomingBranchesFactory(),

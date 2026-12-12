@@ -172,7 +172,6 @@ internal sealed class CodeSplittingPartitioner(
         }
         if (roots.Count == 0) return new CodeSplittingPartition([], notLoaded == default ? null : notLoaded);
 
-        var allRoots = roots.Values.SelectMany(set => set).ToHashSet();
         if (unknown == default || notLoaded == default)
         {
             throw Invariant("the core library's NetWasm.Splitting.LazyModuleHost lacks " +
@@ -216,7 +215,7 @@ internal sealed class CodeSplittingPartitioner(
             foreach (var (piece, lambdas) in roots)
             {
                 if (lambdas.Contains(definition))
-                    return allRoots.Contains(definition) && roots.Count(other => other.Value.Contains(definition)) == 1 ? piece : null;
+                    return roots.Count(other => other.Value.Contains(definition)) == 1 ? piece : null;
             }
             string? owner = null;
             foreach (var piece in pieces)
