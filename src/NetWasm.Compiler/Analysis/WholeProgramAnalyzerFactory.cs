@@ -205,7 +205,10 @@ internal sealed class WholeProgramAnalyzerFactory(
         // Correctness, not an optimization: every preset answers a query on a Type known only at run time. The answer
         // follows the reductions' rewrites, which can change the program's run-time types: each round lowers the query
         // again.
-        growing.Add(parts.RuntimeTypeAttributeQueries);
+        // The lowering allocates attributes the first closure build's receiver flow never saw and passes them into code
+        // it had settled, so a change runs the flow again (ReceiverFlowRestart).
+        var receiverFlowRestart = new ReceiverFlow.ReceiverFlowRestart();
+        growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(parts.RuntimeTypeAttributeQueries, receiverFlowRestart));
         // Correctness too: Type.GetMethod, GetProperty and GetField with a constant name (and flags and parameter types)
         // answer on typeof(X), with descriptors that reach X's member.
         growing.Add(RuntimeTypeMethodLookups());
@@ -528,7 +531,8 @@ internal sealed class WholeProgramAnalyzerFactory(
                 new ReceiverFlow.ReplayedExpansions(verifiesRoundReuse,
                     () => new ReceiverFlow.ReceiverFlowGraph(relationships, relationshipKeys,
                         new TypePairMemo(parts.TypeNumbering)).Within),
-                renamedCalls),
+                renamedCalls,
+                receiverFlowRestart),
             flowSummaries is null
                 ? new ReceiverFlow.NoMethodFlowContributions()
                 : new ReceiverFlow.MethodFlowContributionRecorder(flowSummaries, parts.FlowFingerprints),
