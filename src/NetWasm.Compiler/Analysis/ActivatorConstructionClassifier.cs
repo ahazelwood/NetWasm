@@ -10,7 +10,8 @@ namespace NetWasm.Compiler.Analysis;
 // How .NET's Activator constructs a closed type through its parameterless constructor: a value type is constructed, or
 // takes its zero value when it declares no parameterless constructor (Nullable<T> among them, which boxes to null); a
 // concrete class with a public parameterless constructor is constructed; a non-public one is reported as such; string,
-// arrays, pointers, interfaces, abstract classes and classes without a parameterless constructor are not constructed.
+// arrays, pointers, open generic type definitions, interfaces, abstract classes and classes without a parameterless
+// constructor are not constructed.
 // The constructor comes back as the instance to call, closed over the type's arguments.
 internal sealed class ActivatorConstructionClassifier(
     ITypeDefinitionResolver typeDefinitions,
@@ -27,7 +28,8 @@ internal sealed class ActivatorConstructionClassifier(
             return (ActivatorConstruction.None, null);
         }
         var definition = typeDefinitions.ResolveTypeIdentity(createdType);
-        if (!createdType.IsValueType && (definition.IsInterface || definition.IsAbstract))
+        if (IsOpenDefinition(createdType) ||
+            !createdType.IsValueType && (definition.IsInterface || definition.IsAbstract))
         {
             return (ActivatorConstruction.None, null);
         }
@@ -45,6 +47,10 @@ internal sealed class ActivatorConstructionClassifier(
             _ => (ActivatorConstruction.NonPublicConstructor, Instance(constructor, createdType)),
         };
     }
+
+    // A generic type definition named on its own, as typeof(Box<>) names it: open, so no constructor makes it.
+    public bool IsOpenDefinition(CliTypeIdentity type) =>
+        type.Shape == CliTypeShape.Named && typeDefinitions.ResolveTypeIdentity(type).GenericArity > 0;
 
     private MethodInstanceModel Instance(MethodDefinitionModel constructor, CliTypeIdentity createdType) =>
         methodInstances.ResolveMethodInstance(

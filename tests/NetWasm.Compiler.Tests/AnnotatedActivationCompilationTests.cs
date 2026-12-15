@@ -212,7 +212,7 @@ public sealed class AnnotatedActivationCompilationTests
                     case 28:
                         return Expect<PlatformNotSupportedException>(() =>
                             Activator.CreateInstance(new Unmarked().GetType())) + (Unmarked.Made == 1 ? 0 : 1);
-                    // A pointer type and an open generic type have no constructor: NetWasm marks neither, so both throw
+                    // A pointer type and an open generic type have no constructor: neither is constructed, so both throw
                     // PlatformNotSupportedException; desktop throws NotSupportedException and ArgumentException.
                     case 29:
                         return Expect<PlatformNotSupportedException>(() => Factory.Make(typeof(int*))) +

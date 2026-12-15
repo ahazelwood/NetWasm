@@ -54,7 +54,8 @@ internal sealed class AnnotatedActivationReducer(
             {
                 continue;
             }
-            cases ??= [.. annotated.Find(program).Where(type => Constructible(type.Type)).Select(Classify)];
+            cases ??= [.. annotated.Find(program)
+                .Where(type => Constructible(type.Type) && !constructions.IsOpenDefinition(type.Type)).Select(Classify)];
             var key = string.Join(",", cases.Value.Select(type => type.Type.CanonicalName + (type.NonPublic ? "+" : "")));
             if (previous?.Cases == key)
             {
@@ -67,8 +68,8 @@ internal sealed class AnnotatedActivationReducer(
         return result.ToImmutable();
     }
 
-    // A type a generic method can be instantiated over: not a by-reference, pointer, function pointer or open type,
-    // which no constructor makes. .NET's CreateInstance throws for those too, as NotAnnotated does here.
+    // A type a generic method can be instantiated over: not a by-reference, pointer, function pointer or open type
+    // (a generic type definition is left out by the caller), which no constructor makes. .NET's CreateInstance throws for those too, as NotAnnotated does here.
     private static bool Constructible(CliTypeIdentity type) =>
         type.Shape is CliTypeShape.Primitive or CliTypeShape.Named or CliTypeShape.GenericInstantiation or
             CliTypeShape.SzArray or CliTypeShape.Array &&
