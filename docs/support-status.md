@@ -357,12 +357,17 @@ it still throw `PlatformNotSupportedException`.
 `CreateInstance(Type, params object[] args)` and the overloads that take
 `BindingFlags`, a `Binder`, a `CultureInfo` and activation attributes construct
 the types the program marks with .NET's trimming annotations for their
-constructors, as a Native AOT app does: the program passes a `typeof`, or a
-generic `T` annotated the same way, to a parameter or field marked
-`[DynamicallyAccessedMembers]` with `PublicParameterlessConstructor`,
-`PublicConstructors`, `NonPublicConstructors` or `All`. `CreateInstance`'s own
-parameter is one, so `Activator.CreateInstance(typeof(Widget), 1, "a")` works,
-and so does a library's annotated factory.
+constructors, as a Native AOT app does: the program passes it to a parameter or
+field marked `[DynamicallyAccessedMembers]` with
+`PublicParameterlessConstructor`, `PublicConstructors`, `NonPublicConstructors`
+or `All`. `CreateInstance`'s own parameter is one, so
+`Activator.CreateInstance(typeof(Widget), 1, "a")` works, and so does a
+library's annotated factory. The value can be a `typeof`, a generic `T`
+annotated the same way (also forwarded from one generic method to another),
+either arm of a conditional, a local assigned on several paths, a
+`static readonly Type` field, an element of an array of `typeof`s read at a
+constant index, or `Type.GetType("Namespace.Name")` with a constant name,
+resolved at build time.
 
 ```csharp
 public static object Create(
@@ -400,8 +405,9 @@ constructor); and strings and arrays are not constructed from arguments.
 
 Any other type throws `PlatformNotSupportedException` naming it, where desktop
 .NET constructs it. This includes a type that reaches the call only through
-code the trimmer would warn about, such as an unannotated `Type` parameter, the
-result of `GetType()` or `Type.GetType(string)`, or a choice between two `typeof`s.
+code the trimmer would warn about, such as an unannotated `Type` parameter, a
+method's return value, the result of `GetType()`, or `Type.GetType(string)` with
+a name known only at run time.
 That is the contract Native AOT keeps. A Native AOT app gets no constructor for
 such a type either, and with this rule a NetWasm program fails loudly where Native
 AOT would fail later or silently. Libraries marked `IsAotCompatible` already carry

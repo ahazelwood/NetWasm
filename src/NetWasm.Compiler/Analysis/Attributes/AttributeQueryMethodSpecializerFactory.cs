@@ -182,7 +182,8 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             var notAnnotated = members.ContractMember(method => method.Name == "NotAnnotated", "System.Activator",
                 "NotAnnotated");
             var annotations = new DynamicallyAccessedMembersReaderFactory().Create(metadata);
-            var annotated = new Activation.AnnotatedConstructorTypes(calls, annotations, graphs, stacks, provenance);
+            var annotated = new Activation.AnnotatedConstructorTypes(calls, annotations, graphs, stacks, types,
+                new Activation.ConstantTypeNames(metadata.Types, typeIdentities, attributeType.Key.Assembly));
             var activations = new Activation.AnnotatedActivationReducer(calls, Placeholder(direct), Placeholder(remaining),
                 construction, Instance(notAnnotated), annotated,
                 new ActivatorConstructionClassifier(typeDefinitions, methodRepository, methodInstances, symbols),

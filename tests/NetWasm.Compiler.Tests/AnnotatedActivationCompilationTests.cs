@@ -48,6 +48,36 @@ public sealed class AnnotatedActivationCompilationTests
         public struct Pair<T> { public T A; }
         public struct ThrowsValue { public int X; public ThrowsValue() => throw new InvalidOperationException("value"); }
         public class ThrowsMissing { public ThrowsMissing() => throw new MissingMethodException("inner"); }
+        public class JoinFirst { }
+        public class JoinSecond { }
+        public class PathA { }
+        public class PathB { }
+        public class PathC { }
+        public class ViaStatic { }
+        public class ViaStaticOther { }
+        public class ViaNested { }
+        public class Element0 { }
+        public class Element1 { }
+
+        public static class Switch { public static bool On = true; }
+
+        public static class Holder
+        {
+            public static readonly Type Kept = typeof(ViaStatic);
+            public static readonly Type Copied = Kept;
+            public static readonly Type Either = Switch.On ? typeof(ViaStaticOther) : Kept;
+        }
+
+        public static class Nested
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static object? Outer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>() =>
+                Inner<T>();
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static object? Inner<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>() =>
+                Activator.CreateInstance(typeof(T));
+        }
         public class ThrowsWrapped
         {
             public ThrowsWrapped() => throw new TargetInvocationException(new InvalidOperationException("wrapped"));
@@ -161,12 +191,13 @@ public sealed class AnnotatedActivationCompilationTests
                             Expect<MissingMethodException>(() => Factory.Make(typeof(int[])));
                     case 17:
                         return Expect<ArgumentException>(() => Factory.Make(typeof(Callback)));
-                    // NetWasm differs from desktop from here: desktop constructs any type it is given.
-                    // A type only a join of two typeofs passes is not named, so it is not annotated.
+                    // Either arm of a conditional is passed, so both are marked.
                     case 18:
-                        return Expect<PlatformNotSupportedException>(() =>
-                            Activator.CreateInstance(Factory.Pick(input, typeof(Plain), typeof(Unannotated))));
-                    // Neither an annotation for properties nor another attribute on the parameter marks a type.
+                        return (Activator.CreateInstance(input > 1000 ? typeof(JoinFirst) : typeof(JoinSecond)) is JoinSecond ? 0 : 1) +
+                            (Activator.CreateInstance(input < 1000 ? typeof(JoinFirst) : typeof(JoinSecond)) is JoinFirst ? 0 : 1);
+                    // NetWasm differs from desktop here: desktop constructs any type it is given. Neither an annotation
+                    // for properties nor another attribute on the parameter marks a type, and a Type returned by a method
+                    // no annotation covers (Pick) names none.
                     case 19:
                         return (Factory.Properties(typeof(OnlyProperties)) > 0 ? 0 : 1) +
                             (Factory.Tagged(typeof(OnlyTagged)) > 0 ? 0 : 1) +
@@ -218,6 +249,30 @@ public sealed class AnnotatedActivationCompilationTests
                     case 29:
                         return Expect<PlatformNotSupportedException>(() => Factory.Make(typeof(int*))) +
                             Expect<PlatformNotSupportedException>(() => Factory.Make(typeof(Box<>)));
+                    // A local assigned on several paths is each of them.
+                    case 30:
+                    {
+                        Type type;
+                        if (input > 1000) type = typeof(PathA);
+                        else if (input > 500) type = typeof(PathB);
+                        else type = typeof(PathC);
+                        return Activator.CreateInstance(type) is PathC ? 0 : 1;
+                    }
+                    // A static readonly field holds what its initializer stores: a typeof, another such field, either of them.
+                    case 31:
+                        return (Activator.CreateInstance(Holder.Kept) is ViaStatic ? 0 : 1) +
+                            (Activator.CreateInstance(Holder.Copied) is ViaStatic ? 0 : 1) +
+                            (Activator.CreateInstance(Holder.Either) is ViaStaticOther ? 0 : 1);
+                    // typeof(T) in a generic method another forwards its argument to.
+                    case 32:
+                        return Nested.Outer<ViaNested>() is ViaNested ? 0 : 1;
+                    // An element of an array of typeofs read at a constant index.
+                    case 33:
+                    {
+                        var types = new[] { typeof(Element0), typeof(Element1) };
+                        return (Activator.CreateInstance(types[1]) is Element1 ? 0 : 1) +
+                            (Activator.CreateInstance(types[0]) is Element0 ? 0 : 1);
+                    }
                     default:
                         return 99;
                 }
@@ -252,7 +307,7 @@ public sealed class AnnotatedActivationCompilationTests
         }
         """;
 
-    private const int LastCase = 29;
+    private const int LastCase = 33;
 
     public static TheoryData<WasmTarget, FinalWasmOptimization, int> Cases()
     {

@@ -16,27 +16,32 @@ namespace NetWasm.Compiler.Analysis.Activation;
 
 // Strategy: the types a program passes where .NET's trimming annotations ask for constructors. A site is an argument
 // for a parameter, or a value stored to a field, that [DynamicallyAccessedMembers] marks with PublicParameterlessConstructor,
-// PublicConstructors, NonPublicConstructors or All; the type is the one the value is proven to be (a typeof, also after
-// a generic method or type is specialized for its arguments, or a local that holds one), as attribute queries prove
-// their targets. A value the proof cannot name (a Type parameter, field or call result) adds nothing: the annotation
-// on its own source made that source's site add the type, as the trimmer checks annotations, one method at a time.
+// PublicConstructors, NonPublicConstructors or All; the types are every one the value can be (TypeSetFlow): a typeof,
+// also after a generic method or type is specialized for its arguments, either arm of a conditional, a local assigned
+// on several paths, a static field's stored values, an element of an array of typeofs. A value the flow cannot name (a
+// Type parameter, an instance field or a call result) adds nothing: the annotation on its own source made that source's
+// site add the type, as the trimmer checks annotations, one method at a time. Type.GetType of a constant name names its
+// type, resolved at build time (ConstantTypeNames).
 // So the set holds only types the program hands to an annotated parameter or field, never every type it has. Each type
-// also records the members its sites ask for together: only a type some site asks NonPublicConstructors (or All) of may
-// be constructed through a non-public constructor, and only one asked PublicConstructors binds arguments to its public
-// constructors, as only then does the trimmer keep them.
+// also records whether any of its sites asks for NonPublicConstructors (or All): only such a type may be constructed
+// through a non-public constructor, as only then does the trimmer keep one.
 internal sealed class AnnotatedConstructorTypes(
     ICalledMethodResolver calls,
     IDynamicallyAccessedMembersReader annotations,
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
-    IAttributeProvenanceAnalyzer provenance)
+    ITypeOperandResolver typeOperands,
+    ConstantTypeNames names)
 {
     private const int Constructors = AnnotatedConstructorType.PublicParameterlessConstructor |
         AnnotatedConstructorType.NonPublicConstructors;
 
     // Each body's types, by method, while the program carries the same body.
-    private readonly ConcurrentDictionary<string, (CilMethodBody Body, ImmutableArray<AnnotatedConstructorType> Types)>
-        _found = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (CilMethodBody Body, int Fields,
+        ImmutableArray<AnnotatedConstructorType> Types)> _found = new(StringComparer.Ordinal);
+
+    // What the program stores to its static fields, which a load of one reads.
+    private readonly StaticTypeFields _fields = new();
 
     // Every type any round has found. A site an optimization later removes (a call inlined into its caller, where the
     // annotated parameter is gone) still passed its type as the program is written, so a type stays once found: the
@@ -54,46 +59,74 @@ internal sealed class AnnotatedConstructorTypes(
 
     private ImmutableArray<AnnotatedConstructorType> Grow(ReachableProgram program)
     {
-        var types = _types;
-        foreach (var method in program.Methods.Values.Concat(program.ConstructedMethods.Values))
+        var methods = program.Methods.Values.Concat(program.ConstructedMethods.Values).ToArray();
+        var flow = new TypeSetFlow(calls, typeOperands, _fields, names);
+        // The static fields first: a store can read another field, so until no store adds a type. Only a method that
+        // names a type can store one; a field written only elsewhere holds what the walk cannot name there, and a type
+        // passed that way was not marked, as the trimmer reports it.
+        int version;
+        do
         {
-            var name = method.Method.CanonicalName;
-            if (!_found.TryGetValue(name, out var found) || !ReferenceEquals(found.Body, method.Body))
+            version = _fields.Version;
+            foreach (var method in methods.Where(method => StoresTypes(method.Body)))
             {
-                found = (method.Body, Read(method.Body));
-                _found[name] = found;
-            }
-            foreach (var type in found.Types)
-            {
-                types[type.Type] = types.TryGetValue(type.Type, out var existing) ? existing.With(type) : type;
+                foreach (var (field, value) in flow.StaticStores(stacks.Validate(graphs.Build(method.Body))))
+                {
+                    _fields.Store(field, value);
+                }
             }
         }
-        return [.. types.Values.OrderBy(type => type.Type.CanonicalName, StringComparer.Ordinal)];
+        while (version != _fields.Version);
+        foreach (var method in methods)
+        {
+            var name = method.Method.CanonicalName;
+            if (!_found.TryGetValue(name, out var found) || !ReferenceEquals(found.Body, method.Body) ||
+                found.Fields != _fields.Version)
+            {
+                found = (method.Body, _fields.Version, Read(flow, method.Body));
+                _found[name] = found;
+            }
+            Add(found.Types);
+        }
+        return [.. _types.Values.OrderBy(type => type.Type.CanonicalName, StringComparer.Ordinal)];
     }
 
-    private ImmutableArray<AnnotatedConstructorType> Read(CilMethodBody body)
+    private void Add(IEnumerable<AnnotatedConstructorType> found)
+    {
+        foreach (var type in found)
+        {
+            _types[type.Type] = _types.TryGetValue(type.Type, out var existing) ? existing.With(type) : type;
+        }
+    }
+
+    private static bool StoresTypes(CilMethodBody body) =>
+        body.Instructions.Any(instruction => instruction.Operation == CilOperation.StoreStaticField) &&
+        body.Instructions.Any(instruction => instruction.Operation is CilOperation.LoadTypeToken or
+            CilOperation.LoadStaticField or CilOperation.LoadString);
+
+    private ImmutableArray<AnnotatedConstructorType> Read(TypeSetFlow flow, CilMethodBody body)
     {
         var sites = new List<(int Offset, int Depth, int Members)>();
         foreach (var instruction in body.Instructions)
         {
-            sites.AddRange(Sites(instruction).Select(site => (instruction.Offset, site.Depth, site.Members)));
+            sites.AddRange(Sites(instruction)
+                .Select(site => (instruction.Offset, site.Depth, site.Members)));
         }
         if (sites.Count == 0)
         {
             return [];
         }
-        var proofs = provenance.Analyze(stacks.Validate(graphs.Build(body)));
-        var types = ImmutableArray.CreateBuilder<AnnotatedConstructorType>();
+        var values = flow.Analyze(stacks.Validate(graphs.Build(body)));
+        var found = ImmutableArray.CreateBuilder<AnnotatedConstructorType>();
         foreach (var (offset, depth, members) in sites)
         {
             // An instruction no path reaches has no stack to read.
-            if (proofs.TryGetValue(offset, out var stack) &&
-                stack[stack.Length - depth] is { Kind: AttributeValueKind.Type, Type: { } type })
+            if (values.TryGetValue(offset, out var stack) && stack[stack.Length - depth] is { Kind: TypeSetKind.Types } value)
             {
-                types.Add(new(type, members));
+                found.AddRange(value.Types.Select(type => new AnnotatedConstructorType(type, members)));
             }
         }
-        return types.ToImmutable();
+        return found.ToImmutable();
     }
 
     // The annotated values an instruction consumes, each as its depth from the top of the stack it reads (1 is the top),
