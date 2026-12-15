@@ -75,6 +75,7 @@ public sealed class RuntimeAllocationSafepointClassifier :
             ("System.ValueType", "GetHashCode"),
             ("System.Runtime.CompilerServices.ObjectArrayDelegateAdapter", "Create"),
             ("System.Runtime.CompilerServices.RuntimeMemberExecution", "InvokeMethod"),
+            ("System.Runtime.CompilerServices.RuntimeMemberExecution", "InvokeMarked"),
             ("System.Runtime.CompilerServices.RuntimeMemberExecution", "InvokeDelegate"),
             ("System.Runtime.CompilerServices.RuntimeMemberExecution", "ReadField"),
             // A static field's write runs its type's initializer first.

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
@@ -210,6 +211,35 @@ public sealed class MemberExecutionPlannerTests
         var plan = f.MemberPlanner().Plan([invoke], [getter], []);
 
         Assert.Empty(plan.Methods);
+    }
+
+    // Pay to play: InvokeMarked runs only the constructors the program's annotations mark, so a program that reaches it
+    // alone plans those descriptors and no other; the interpreter's InvokeMethod beside it plans every descriptor.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InvokeMarkedAlonePlansOnlyTheMarkedDescriptors(bool interpreter)
+    {
+        var f = new ExecutionPlannerFixture();
+        var marked = f.Method(1, "InvokeMarked", isStatic: true);
+        f.Intrinsics.Add(marked.Definition.Key, RuntimeIntrinsic.MemberExecuteMethod);
+        ImmutableArray<MethodInstanceModel> demands = interpreter
+            ? [marked, f.Demand(2, RuntimeIntrinsic.MemberExecuteMethod)]
+            : [marked];
+        f.UnsupportedSupport(member: true);
+        var kept = f.Method(3, "Kept");
+        var other = f.Method(4, "Other");
+        var planner = new MemberExecutionPlanner(f, f, f, f, f, f, f, f, new MarkedDescriptors(kept));
+
+        var plan = planner.Plan(demands, [kept, other], []);
+
+        Assert.True(plan.Methods.ContainsKey(kept.CanonicalName));
+        Assert.Equal(interpreter, plan.Methods.ContainsKey(other.CanonicalName));
+    }
+
+    private sealed class MarkedDescriptors(MethodInstanceModel marked) : NetWasm.Compiler.Analysis.Activation.IMarkedMethodDescriptors
+    {
+        public bool Contains(MethodInstanceModel descriptor) => descriptor.CanonicalName == marked.CanonicalName;
     }
 
     [Fact]

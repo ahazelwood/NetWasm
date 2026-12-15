@@ -13,7 +13,8 @@ internal sealed class AttributeQueryServices(
     IAttributeQueryLowerer queries,
     NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer runtimeTypeQueries,
     IUnplannedAttributeQueryFinder unplannedQueries,
-    NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer? annotatedActivations = null)
+    NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer? annotatedActivations = null,
+    Activation.MarkedMemberTableReducer? markedMembers = null)
 {
     public IMethodSpecializer Specializer { get; } = specializer;
     // The lowering of the queries the specializer resolves, for another specializer's bodies.
@@ -24,6 +25,11 @@ internal sealed class AttributeQueryServices(
     // Answers Activator.CreateInstance(Type) from the types the program passes to constructor annotations.
     public NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer AnnotatedActivations { get; } =
         annotatedActivations ?? EmptyProgramReducer.Instance;
+    // Writes the marked members' tables (MarkedMembers), whose descriptors are InvokeMarked's.
+    public NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer MarkedMembers { get; } =
+        (NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer?)markedMembers ?? EmptyProgramReducer.Instance;
+    public Activation.IMarkedMethodDescriptors MarkedMethodDescriptors { get; } =
+        (Activation.IMarkedMethodDescriptors?)markedMembers ?? Activation.NoMarkedMethodDescriptors.Instance;
 }
 
 internal interface IAttributeQueryMethodSpecializerFactory

@@ -28,7 +28,7 @@ public sealed class MemberExecutionAllocationCallClassifier(
             CilOperand.MethodInstance instance => instance.Value.Definition,
             _ => null,
         };
-        return method is { IsStatic: true, Name: "InvokeMethod" } &&
+        return method is { IsStatic: true, Name: "InvokeMethod" or "InvokeMarked" } &&
             _types.GetTypeDefinition(method.DeclaringType).FullName ==
                 "System.Runtime.CompilerServices.RuntimeMemberExecution";
     }

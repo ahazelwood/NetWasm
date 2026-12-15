@@ -165,6 +165,8 @@
     <Compile Include="Reflection/MemberFilter.cs" />
     <Compile Include="Reflection/InterfaceMapping.cs" />
     <Compile Include="Reflection/Missing.cs" />
+    <Compile Include="Reflection/MarkedMembers.cs" />
+    <Compile Include="Reflection/MarkedConstructorBinding.cs" />
     <Compile Include="Reflection/ParameterModifier.cs" />
     <Compile Include="Reflection/Metadata/AssemblyExtensions.cs" />
     <Compile Include="Reflection/Metadata/MetadataUpdateHandlerAttribute.cs" />
@@ -1814,7 +1816,6 @@
     <Compile Include="Diagnostics/Contracts/ContractFailedEventArgs.cs" />
     <Compile Include="Diagnostics/Contracts/Contracts.cs" />
     <Compile Include="PlatformNotSupported/System.Reflection.Invokers.cs" />
-    <Compile Include="PlatformNotSupported/Members.System.Activator.cs" />
     <Compile Include="PlatformNotSupported/Members.System.AggregateException.cs" />
     <Compile Include="PlatformNotSupported/Members.System.ArgumentException.cs" />
     <Compile Include="PlatformNotSupported/Members.System.ArgumentOutOfRangeException.cs" />

@@ -82,6 +82,9 @@ internal sealed class MethodAnalysisParts
     public IReachableProgramReducer RuntimeTypeAttributeQueries { get; private init; } = null!;
     // Answers Activator.CreateInstance(Type), from the types the program passes to constructor annotations.
     public IReachableProgramReducer AnnotatedActivations { get; private init; } = null!;
+    // Writes the tables Activator.CreateInstance(Type, args) binds from, whose descriptors are InvokeMarked's.
+    public IReachableProgramReducer MarkedMembers { get; private init; } = null!;
+    public Activation.IMarkedMethodDescriptors MarkedMethodDescriptors { get; private init; } = null!;
     // Finds the attribute queries the settled program leaves to their run-time paths (NW1019).
     public Attributes.IUnplannedAttributeQueryFinder UnplannedAttributeQueries { get; private init; } = null!;
     public ITypeOperandResolver Types { get; private init; } = null!;
@@ -199,6 +202,8 @@ internal sealed class MethodAnalysisParts
         {
             RuntimeTypeAttributeQueries = attributeQueries.RuntimeTypeQueries,
             AnnotatedActivations = attributeQueries.AnnotatedActivations,
+            MarkedMembers = attributeQueries.MarkedMembers,
+            MarkedMethodDescriptors = attributeQueries.MarkedMethodDescriptors,
             UnplannedAttributeQueries = attributeQueries.UnplannedQueries,
             _factories = factories,
             _methodBodies = methodBodies,

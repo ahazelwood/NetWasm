@@ -126,6 +126,9 @@ NetWasm.Compiler.Tests.Analysis.TypePairMemoTests
 NetWasm.Compiler.Tests.AnalyzedSitePlannerTests
 NetWasm.Compiler.Tests.AngleConversionCompilationTests
 NetWasm.Compiler.Tests.AnnotatedActivationCompilationTests
+NetWasm.Compiler.Tests.AnnotatedActivationApisTests
+NetWasm.Compiler.Tests.MarkedConstructorBindingCompilationTests
+NetWasm.Compiler.Tests.MarkedMemberMetadataReaderTests
 NetWasm.Compiler.Tests.ArrayBoundsCheckEliminatorTests
 NetWasm.Compiler.Tests.ArrayCreationRootPlannerTests
 NetWasm.Compiler.Tests.ArrayElementNullCheckCompilationTests

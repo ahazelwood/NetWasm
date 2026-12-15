@@ -16,6 +16,15 @@ namespace System.Runtime.CompilerServices
             throw new InvalidOperationException(
                 "The NetWasm compiler did not lower bounded method execution.");
 
+        // InvokeMethod for the members the program's annotations mark (MarkedMembers), which a program that never
+        // reaches InvokeMethod itself plans alone: the expression interpreter's InvokeMethod plans every descriptor.
+        internal static object? InvokeMarked(
+            MethodBase method,
+            object? receiver,
+            object?[]? arguments) =>
+            throw new InvalidOperationException(
+                "The NetWasm compiler did not lower bounded method execution.");
+
         internal static object? InvokeDelegate(
             MethodInfo method,
             Delegate receiver,

@@ -21,8 +21,9 @@ namespace NetWasm.Compiler.Analysis.Activation;
 // their targets. A value the proof cannot name (a Type parameter, field or call result) adds nothing: the annotation
 // on its own source made that source's site add the type, as the trimmer checks annotations, one method at a time.
 // So the set holds only types the program hands to an annotated parameter or field, never every type it has. Each type
-// also records whether any of its sites asks for NonPublicConstructors (or All): only such a type may be constructed
-// through a non-public constructor, as only then does the trimmer keep one.
+// also records the members its sites ask for together: only a type some site asks NonPublicConstructors (or All) of may
+// be constructed through a non-public constructor, and only one asked PublicConstructors binds arguments to its public
+// constructors, as only then does the trimmer keep them.
 internal sealed class AnnotatedConstructorTypes(
     ICalledMethodResolver calls,
     IDynamicallyAccessedMembersReader annotations,
@@ -30,10 +31,8 @@ internal sealed class AnnotatedConstructorTypes(
     ITypedStackValidator stacks,
     IAttributeProvenanceAnalyzer provenance)
 {
-    // PublicParameterlessConstructor (1), PublicConstructors (3, which includes it) and NonPublicConstructors (4); All
-    // (-1) sets both bits.
-    private const int Constructors = 1 | 4;
-    private const int NonPublicConstructors = 4;
+    private const int Constructors = AnnotatedConstructorType.PublicParameterlessConstructor |
+        AnnotatedConstructorType.NonPublicConstructors;
 
     // Each body's types, by method, while the program carries the same body.
     private readonly ConcurrentDictionary<string, (CilMethodBody Body, ImmutableArray<AnnotatedConstructorType> Types)>
@@ -42,7 +41,7 @@ internal sealed class AnnotatedConstructorTypes(
     // Every type any round has found. A site an optimization later removes (a call inlined into its caller, where the
     // annotated parameter is gone) still passed its type as the program is written, so a type stays once found: the
     // set only grows, which also ends the reduction.
-    private readonly Dictionary<CliTypeIdentity, bool> _types = [];
+    private readonly Dictionary<CliTypeIdentity, AnnotatedConstructorType> _types = [];
 
     public ImmutableArray<AnnotatedConstructorType> Find(ReachableProgram program)
     {
@@ -66,11 +65,10 @@ internal sealed class AnnotatedConstructorTypes(
             }
             foreach (var type in found.Types)
             {
-                types[type.Type] = types.GetValueOrDefault(type.Type) || type.NonPublic;
+                types[type.Type] = types.TryGetValue(type.Type, out var existing) ? existing.With(type) : type;
             }
         }
-        return [.. types.Select(type => new AnnotatedConstructorType(type.Key, type.Value))
-            .OrderBy(type => type.Type.CanonicalName, StringComparer.Ordinal)];
+        return [.. types.Values.OrderBy(type => type.Type.CanonicalName, StringComparer.Ordinal)];
     }
 
     private ImmutableArray<AnnotatedConstructorType> Read(CilMethodBody body)
@@ -92,7 +90,7 @@ internal sealed class AnnotatedConstructorTypes(
             if (proofs.TryGetValue(offset, out var stack) &&
                 stack[stack.Length - depth] is { Kind: AttributeValueKind.Type, Type: { } type })
             {
-                types.Add(new(type, (members & NonPublicConstructors) != 0));
+                types.Add(new(type, members));
             }
         }
         return types.ToImmutable();
@@ -128,6 +126,19 @@ internal sealed class AnnotatedConstructorTypes(
         : ((CilOperand.Entity)operand).Key;
 }
 
-// A type the program passes to a constructor annotation, and whether any such annotation asks for its non-public
-// constructors.
-internal sealed record AnnotatedConstructorType(CliTypeIdentity Type, bool NonPublic);
+// A type the program passes to a constructor annotation, and the members its annotations ask for, together: whether any
+// asks for its non-public constructors, or for all its public ones.
+internal sealed record AnnotatedConstructorType(CliTypeIdentity Type, int Members)
+{
+    // PublicParameterlessConstructor (1), PublicConstructors (3, which includes it) and NonPublicConstructors (4); All
+    // (-1) sets every bit.
+    public const int PublicParameterlessConstructor = 1;
+    public const int PublicConstructors = 2 | PublicParameterlessConstructor;
+    public const int NonPublicConstructors = 4;
+
+    public bool NonPublic => (Members & NonPublicConstructors) != 0;
+
+    public bool AllPublic => (Members & PublicConstructors) == PublicConstructors;
+
+    public AnnotatedConstructorType With(AnnotatedConstructorType other) => this with { Members = Members | other.Members };
+}

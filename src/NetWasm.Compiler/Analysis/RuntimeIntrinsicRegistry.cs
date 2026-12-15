@@ -233,6 +233,8 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
                     RuntimeIntrinsic.ObjectArrayDelegateAdapterCreate,
                 ("System.Runtime.CompilerServices.RuntimeMemberExecution", "InvokeMethod") =>
                     RuntimeIntrinsic.MemberExecuteMethod,
+                ("System.Runtime.CompilerServices.RuntimeMemberExecution", "InvokeMarked") =>
+                    RuntimeIntrinsic.MemberExecuteMethod,
                 ("System.Runtime.CompilerServices.RuntimeMemberExecution", "InvokeDelegate") =>
                     RuntimeIntrinsic.DelegateDynamicInvoke,
                 ("System.Runtime.CompilerServices.RuntimeMemberExecution", "ReadField") =>

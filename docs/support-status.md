@@ -353,35 +353,50 @@ it still throw `PlatformNotSupportedException`.
 
 ### Creating instances by type
 
-`Activator.CreateInstance(Type)`, `CreateInstance(Type, bool nonPublic)` and
-`CreateInstance(Type, args)` with no arguments construct the types the program
-passes where .NET's trimming annotations ask for constructors: a parameter or a
-field marked `[DynamicallyAccessedMembers]` with
-`PublicParameterlessConstructor`, `PublicConstructors`,
-`NonPublicConstructors` or `All`, given a `typeof`. `CreateInstance`'s own
-parameter is one, so `Activator.CreateInstance(typeof(Widget))` works, and so does
-a library's annotated factory:
+`Activator.CreateInstance(Type)`, `CreateInstance(Type, bool nonPublic)`,
+`CreateInstance(Type, params object[] args)` and the overloads that take
+`BindingFlags`, a `Binder`, a `CultureInfo` and activation attributes construct
+the types the program marks with .NET's trimming annotations for their
+constructors, as a Native AOT app does: the program passes a `typeof`, or a
+generic `T` annotated the same way, to a parameter or field marked
+`[DynamicallyAccessedMembers]` with `PublicParameterlessConstructor`,
+`PublicConstructors`, `NonPublicConstructors` or `All`. `CreateInstance`'s own
+parameter is one, so `Activator.CreateInstance(typeof(Widget), 1, "a")` works,
+and so does a library's annotated factory.
 
 ```csharp
 public static object Create(
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type) =>
-    Activator.CreateInstance(type)!;
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type,
+    params object[] args) =>
+    Activator.CreateInstance(type, args)!;
 
 Create(typeof(Widget));              // constructs a Widget
-Create<Gadget>();                    // a generic T annotated the same way: typeof(T) is the type
+Create(typeof(Widget), 3, "name");   // binds Widget(int, string)
 ```
 
-The type can reach the call any way, through fields, collections or other
-methods: what counts is that the program handed it to an annotated parameter or
-field somewhere. Construction is .NET's: a public parameterless constructor (a
-non-public one too with `nonPublic: true`, for a type an annotation marks with
-`NonPublicConstructors` or `All`; for any other type `nonPublic: true` finds no
-non-public constructor and throws `MissingMethodException`, as on Native AOT, which
-keeps none for it), a value type's zero value, `null` for
-`Nullable<T>`, `MissingMethodException` for an abstract class, an interface,
-`string`, an array or a class without a usable constructor, `ArgumentException`
-for a delegate type, and a constructor's exception wrapped in
-`TargetInvocationException`.
+Construction is .NET's. Arguments bind as `Type.DefaultBinder` binds them: by
+count, `params` arrays, optional parameters with `Type.Missing` and
+`BindingFlags.OptionalParamBinding`, `null` for a reference or `Nullable<T>`
+parameter (a value type's zero otherwise), primitive and enum widening, the most
+specific overload, `AmbiguousMatchException` between equals, and
+`MissingMethodException` ("Constructor on type 'X' not found.") when nothing
+fits. `BindingFlags.ExactBinding`, `DoNotWrapExceptions` and a custom `Binder`
+work as on desktop; non-empty activation attributes throw
+`PlatformNotSupportedException`, as they do on .NET. A non-public constructor is
+found only for a type an annotation marks with `NonPublicConstructors` or `All`,
+and a parameterized one only for a type marked with `PublicConstructors`;
+otherwise `MissingMethodException`, as on Native AOT, which keeps none. A constructor's exception is wrapped once in
+`TargetInvocationException`. A value type's zero value, `null` for `Nullable<T>`,
+`MemberAccessException` for an abstract class, `MissingMethodException` for an
+interface, `string` or an array, and `ArgumentException` for a delegate type
+follow desktop.
+
+Where NetWasm differs on purpose: a constructor with a `ref`/`out`, pointer,
+`nint`, `nuint` or `Nullable<T>` parameter binds, then throws
+`PlatformNotSupportedException` naming the type (desktop runs it);
+`BindingFlags.Static` without `Instance` finds no constructor and throws
+`MissingMethodException` (desktop still constructs through the instance
+constructor); and strings and arrays are not constructed from arguments.
 
 Any other type throws `PlatformNotSupportedException` naming it, where desktop
 .NET constructs it. This includes a type that reaches the call only through
@@ -392,15 +407,14 @@ such a type either, and with this rule a NetWasm program fails loudly where Nati
 AOT would fail later or silently. Libraries marked `IsAotCompatible` already carry
 these annotations, so their activation works unchanged.
 
-The cost follows the annotated types only. A program that never calls
-`CreateInstance(Type)` carries nothing for it. One that does carries a reference
-comparison and a construction for each type it passes to a constructor
-annotation (about 150 bytes for a class with a public parameterless
-constructor), and nothing for its other classes. A type stays marked once the
-program passes it to an annotation, whatever the optimizer later does with that
-call. Constructor arguments
-(`CreateInstance(typeof(T), 1, "a")`) still need run-time constructor binding and
-throw `PlatformNotSupportedException`.
+The cost follows the marked types only. A program that never calls
+`CreateInstance` carries nothing for it. One that calls `CreateInstance(Type)`
+carries a reference comparison and a construction for each marked type (about 150
+bytes for a class with a public parameterless constructor), and nothing for its
+other classes. One that passes arguments also carries the binder once and, per
+marked type, a table of its constructors and their descriptors
+(about 600 bytes for a class with two public constructors). A type stays marked once the program marks it, whatever the
+optimizer later does with that call.
 
 This opens up code that creates objects from a `Type` it is given:
 - plug-in and handler registries filled with `typeof(...)`;

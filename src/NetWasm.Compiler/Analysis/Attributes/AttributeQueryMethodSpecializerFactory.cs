@@ -6,6 +6,7 @@ using System.Linq;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Attributes;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.Attributes;
@@ -141,6 +142,7 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         var lowerer = new AttributeQueryLowerer(calls, classifier, graphs, stacks, provenance, answers, bodies, symbols);
         // The reducer and the report share one acceptor, so they never disagree on a query on a run-time assembly.
         var (assemblyQueries, assemblyFacts) = RuntimeAssemblyQueries();
+        var (activations, markedMembers) = Activations();
         return new(
             new AttributeQueryMethodSpecializer(specializer, lowerer),
             lowerer,
@@ -157,17 +159,18 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                         ? typeIdentities.GetTypeIdentity(parameterInfo.Key)
                         : null, assemblyQueries),
                 new UnplannedAttributeQueryDescriber(symbols), assemblyFacts),
-            AnnotatedActivations());
+            activations, markedMembers);
 
         // Activator.CreateInstance(Type) over the types the program passes to [DynamicallyAccessedMembers] constructor
-        // annotations. A core library without Activator has none; one with it ships with the compiler, so the
-        // placeholder, the construction and the failure it calls are contract members.
-        Constants.IReachableProgramReducer AnnotatedActivations()
+        // annotations, and the tables of their constructors CreateInstance(Type, args) binds. A core library without
+        // Activator has neither; one with it ships with the compiler, so the placeholders, the construction and the
+        // failure it calls are contract members. The two share the one record of marked types.
+        (Constants.IReachableProgramReducer, Activation.MarkedMemberTableReducer?) Activations()
         {
             if (metadata.Types.SingleOrDefault(type => type.Key.Assembly == attributeType.Key.Assembly &&
                     type.FullName == "System.Activator") is not { } activator)
             {
-                return EmptyProgramReducer.Instance;
+                return (EmptyProgramReducer.Instance, null);
             }
             var members = activator.Methods.Select(methodRepository.GetMethod).ToArray();
             var direct = members.ContractMember(method => method.Name == "ConstructAnnotated", "System.Activator",
@@ -178,15 +181,64 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                 method.GenericArity == 1, "System.Activator", "CreateAnnotatedInstance", "generic method");
             var notAnnotated = members.ContractMember(method => method.Name == "NotAnnotated", "System.Activator",
                 "NotAnnotated");
-            return new Activation.AnnotatedActivationReducer(calls, Placeholder(direct), Placeholder(remaining),
-                construction, Instance(notAnnotated),
-                new Activation.AnnotatedConstructorTypes(calls, new DynamicallyAccessedMembersReaderFactory().Create(metadata),
-                    graphs, stacks, provenance),
+            var annotations = new DynamicallyAccessedMembersReaderFactory().Create(metadata);
+            var annotated = new Activation.AnnotatedConstructorTypes(calls, annotations, graphs, stacks, provenance);
+            var activations = new Activation.AnnotatedActivationReducer(calls, Placeholder(direct), Placeholder(remaining),
+                construction, Instance(notAnnotated), annotated,
                 new ActivatorConstructionClassifier(typeDefinitions, methodRepository, methodInstances, symbols),
                 methodInstances, bodies);
+            return (activations, MarkedMembers(annotated));
 
             Activation.AnnotatedActivationPlaceholder Placeholder(MethodDefinitionModel method) =>
                 new(method.Key, Instance(method).Signature.ParameterSignatureTypes);
+        }
+
+        // The tables MarkedMembers reads. A core library without MarkedMembers has none.
+        Activation.MarkedMemberTableReducer? MarkedMembers(Activation.AnnotatedConstructorTypes annotated)
+        {
+            if (metadata.Types.SingleOrDefault(type => type.Key.Assembly == attributeType.Key.Assembly &&
+                    type.FullName == "System.Reflection.MarkedMembers") is not { } table)
+            {
+                return null;
+            }
+            var members = table.Methods.Select(methodRepository.GetMethod).ToArray();
+            var placeholders = new Activation.MarkedMemberPlaceholders([
+                Placeholder(Activation.MarkedMemberPlaceholderKind.Constructor, "Constructor"),
+                Placeholder(Activation.MarkedMemberPlaceholderKind.IsParamArray, "IsParamArray"),
+                Placeholder(Activation.MarkedMemberPlaceholderKind.DefaultValue, "Default"),
+                Placeholder(Activation.MarkedMemberPlaceholderKind.Value, "Value")]);
+            var missing = typeIdentities.GetTypeIdentity(CoreLibType("System.Reflection.Missing").Key);
+            return new Activation.MarkedMemberTableReducer(calls, placeholders, annotated,
+                new Activation.MarkedConstructorTable(typeDefinitions, methodRepository, methodInstances, symbols,
+                    new DelegateTypeRecognizer(typeDefinitions, baseTypes),
+                    new ParameterFactsReaderFactory().Create(metadata)),
+                new NullableTypeResolver(), Primitive, missing, bodies);
+
+            Activation.MarkedMemberPlaceholder Placeholder(Activation.MarkedMemberPlaceholderKind kind, string name)
+            {
+                var method = members.ContractMember(method => method.Name == name, "System.Reflection.MarkedMembers", name);
+                return new(kind, method.Key, Instance(method).Signature.ParameterSignatureTypes);
+            }
+
+            CliTypeIdentity Primitive(System.Reflection.Metadata.ConstantTypeCode code) =>
+                typeIdentities.GetTypeIdentity(CoreLibType("System." + code switch
+                {
+                    System.Reflection.Metadata.ConstantTypeCode.Boolean => "Boolean",
+                    System.Reflection.Metadata.ConstantTypeCode.Char => "Char",
+                    System.Reflection.Metadata.ConstantTypeCode.SByte => "SByte",
+                    System.Reflection.Metadata.ConstantTypeCode.Byte => "Byte",
+                    System.Reflection.Metadata.ConstantTypeCode.Int16 => "Int16",
+                    System.Reflection.Metadata.ConstantTypeCode.UInt16 => "UInt16",
+                    System.Reflection.Metadata.ConstantTypeCode.Int32 => "Int32",
+                    System.Reflection.Metadata.ConstantTypeCode.UInt32 => "UInt32",
+                    System.Reflection.Metadata.ConstantTypeCode.Int64 => "Int64",
+                    System.Reflection.Metadata.ConstantTypeCode.UInt64 => "UInt64",
+                    System.Reflection.Metadata.ConstantTypeCode.Single => "Single",
+                    _ => "Double",
+                }).Key);
+
+            TypeDefinitionModel CoreLibType(string name) => metadata.Types.Single(type =>
+                type.Key.Assembly == attributeType.Key.Assembly && type.FullName == name);
         }
 
         // Queries on an assembly known only at run time compare it with the Assembly objects the program reaches, as it

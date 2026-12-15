@@ -1359,7 +1359,7 @@ namespace System
 
         // A primitive's element type, and an enum's underlying one, as upstream's
         // GetPrimitiveCorElementType reads them; any other type answers ELEMENT_TYPE_CLASS.
-        private static CorElementType GetPrimitiveType(Type type) =>
+        internal static CorElementType GetPrimitiveType(Type type) =>
             type == typeof(nint) ? CorElementType.ELEMENT_TYPE_I
             : type == typeof(nuint) ? CorElementType.ELEMENT_TYPE_U
             : Type.GetTypeCode(type) switch
@@ -1381,7 +1381,7 @@ namespace System
 
         // Upstream's InvokeUtils.PrimitiveWiden for a value CanPrimitiveWiden accepts. A bool,
         // double, nint or nuint widens only to its own type, so it is already the target's.
-        private static object Widen(object value, CorElementType source, CorElementType target)
+        internal static object Widen(object value, CorElementType source, CorElementType target)
         {
             if (source is CorElementType.ELEMENT_TYPE_BOOLEAN or CorElementType.ELEMENT_TYPE_R8 or
                 CorElementType.ELEMENT_TYPE_I or CorElementType.ELEMENT_TYPE_U)

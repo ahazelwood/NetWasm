@@ -45,7 +45,10 @@ internal sealed class AnnotatedActivationReducer(
         ArgumentNullException.ThrowIfNull(roots);
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
         ImmutableArray<AnnotatedType>? cases = null;
-        foreach (var method in program.Methods.Values)
+        // A known-argument copy carries the placeholder calls of the method it copies and runs in its callers' place: it is
+        // lowered as well.
+        foreach (var method in program.Methods.Values.Concat(program.ConstructedMethods.Values)
+            .DistinctBy(body => body.Method.CanonicalName))
         {
             var name = method.Method.CanonicalName;
             var previous = _lowered.GetValueOrDefault(name) is { } lowered && !Calls(method.Body) ? lowered : null;
@@ -107,7 +110,7 @@ internal sealed class AnnotatedActivationReducer(
     // No match leaves the Type itself.
     private AttributeCilFragment Direct(ImmutableArray<AnnotatedType> cases, int firstLocal)
     {
-        var fragment = new FragmentBuilder();
+        var fragment = new ActivationFragmentBuilder();
         var type = firstLocal;
         fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(type));
         foreach (var candidate in cases)
@@ -136,7 +139,7 @@ internal sealed class AnnotatedActivationReducer(
     // reach, as a trimmed app keeps none for it.
     private AttributeCilFragment Remaining(ImmutableArray<AnnotatedType> cases, int firstLocal)
     {
-        var fragment = new FragmentBuilder();
+        var fragment = new ActivationFragmentBuilder();
         var type = firstLocal;
         var nonPublic = firstLocal + 1;
         fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(nonPublic));
@@ -167,7 +170,7 @@ internal sealed class AnnotatedActivationReducer(
 
     // The placeholder an instruction calls, if it calls one.
     private AnnotatedActivationPlaceholder? Placeholder(CilInstruction instruction) =>
-        instruction.Operation != CilOperation.Call || calls.Resolve(instruction)?.Definition.Key is not { } key ? null
+        AnnotatedActivationApis.Called(calls, instruction) is not { } key ? null
         : key == direct.Method ? direct
         : key == remaining.Method ? remaining
         : null;
@@ -180,50 +183,6 @@ internal sealed class AnnotatedActivationReducer(
     // An annotated type, whether ConstructAnnotated constructs it, the constructor it calls (none for a zero value), and
     // whether an annotation lets a non-public constructor make it.
     private sealed record AnnotatedType(CliTypeIdentity Type, bool Direct, MethodInstanceModel? Constructor, bool NonPublic);
-
-    // A fragment's instructions: each case's comparison branches past it, and each case's end branches to the end.
-    private sealed class FragmentBuilder
-    {
-        private readonly List<CilInstruction> _instructions = [];
-        private readonly List<int> _toEnd = [];
-
-        public int Emit(CilOperation operation, CilOperand operand)
-        {
-            var offset = _instructions.Count;
-            _instructions.Add(new(offset, offset + 1, operation, operand));
-            return offset;
-        }
-
-        // Whether local `type` is the candidate's Type object: by reference, as RuntimeType objects are unique.
-        public int Compare(int type, CliTypeIdentity candidate)
-        {
-            Emit(CilOperation.LoadLocal, new CilOperand.Index(type));
-            Emit(CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(candidate));
-            Emit(CilOperation.MaterializeType, new CilOperand.TypeIdentity(candidate));
-            Emit(CilOperation.CompareEqual, new CilOperand.None());
-            return Emit(CilOperation.BranchIfFalse, new CilOperand.BranchTarget(0));
-        }
-
-        // Ends a case: to the end, and the comparison that skipped it lands here.
-        public void Exit(int toNext)
-        {
-            _toEnd.Add(Emit(CilOperation.Branch, new CilOperand.BranchTarget(0)));
-            Target(toNext);
-        }
-
-        public AttributeCilFragment Build(ImmutableArray<CliTypeIdentity> localTypes)
-        {
-            foreach (var branch in _toEnd)
-            {
-                Target(branch);
-            }
-            Emit(CilOperation.Nop, new CilOperand.None());
-            return new([.. _instructions], localTypes, 2);
-        }
-
-        private void Target(int branch) => _instructions[branch] =
-            _instructions[branch] with { Operand = new CilOperand.BranchTarget(_instructions.Count) };
-    }
 }
 
 // A placeholder CoreLib calls, by its definition, and the types of its arguments, which the fragment keeps in locals.

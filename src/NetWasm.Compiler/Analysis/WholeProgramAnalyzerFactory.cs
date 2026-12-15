@@ -215,6 +215,9 @@ internal sealed class WholeProgramAnalyzerFactory(
         // Correctness too: Activator.CreateInstance(Type) answers from the types the program passes to constructor
         // annotations, which the same rewrites change, and its cases construct objects the first build never saw.
         growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(parts.AnnotatedActivations, receiverFlowRestart));
+        // Correctness too: CreateInstance(Type, args) binds from the marked types' constructor tables, which follow the
+        // same marks, and their descriptors bring constructors the member execution plan runs.
+        growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(parts.MarkedMembers, receiverFlowRestart));
         // Correctness too: a lowered method's await of a virtual or interface call asks the override that runs to take
         // the call directly, and every override it reaches that is not lowered declines the request as it starts.
         growing.Add(new RuntimeAsync.VirtualDirectCallProgramReducer(typeFinder, methodRepository, delegateTypeRecognizer,
@@ -516,7 +519,8 @@ internal sealed class WholeProgramAnalyzerFactory(
                         methodInstances,
                         symbols,
                         nullableTypes,
-                        typeDefinitions),
+                        typeDefinitions,
+                        parts.MarkedMethodDescriptors),
                     dispatchTargetResolver,
                     new DispatchTargetBodyClassifier(intrinsics)),
                 new TypeFactsReachabilityExpander(typeFactsClosure, typeIdentities, verifiesRoundReuse),

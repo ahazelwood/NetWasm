@@ -20,8 +20,11 @@ internal sealed class MemberExecutionPlanner(
     IMethodInstanceResolver methodInstances,
     ISymbolFormatter symbols,
     INullableTypeResolver nullableTypes,
-    ITypeDefinitionResolver typeDefinitions) : IMemberExecutionPlanner
+    ITypeDefinitionResolver typeDefinitions,
+    Activation.IMarkedMethodDescriptors? markedDescriptors = null) : IMemberExecutionPlanner
 {
+    private readonly Activation.IMarkedMethodDescriptors _markedDescriptors =
+        markedDescriptors ?? Activation.NoMarkedMethodDescriptors.Instance;
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ??
         throw new ArgumentNullException(nameof(intrinsics));
     private readonly IDelegateTypeRecognizer _delegateTypes = delegateTypes ??
@@ -65,8 +68,14 @@ internal sealed class MemberExecutionPlanner(
             return MemberExecutionPlan.Empty;
         }
 
+        // Pay to play: the expression interpreter's InvokeMethod can run any descriptor the program has, so it plans
+        // them all; InvokeMarked runs only the members the program's annotations mark, so a program that reaches it
+        // alone plans only those.
+        var everyDescriptor = demands.Any(item => item.Intrinsic == RuntimeIntrinsic.MemberExecuteMethod &&
+            _methods.GetMethod(item.Key).Name != "InvokeMarked");
         var plannedMethods = demand.Contains(RuntimeIntrinsic.MemberExecuteMethod)
             ? methodDescriptors
+                .Where(method => everyDescriptor || _markedDescriptors.Contains(method))
                 .Where(IsSupportedMethod)
                 .DistinctBy(method => method.CanonicalName)
                 .OrderBy(method => method.CanonicalName, StringComparer.Ordinal)

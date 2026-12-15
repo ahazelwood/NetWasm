@@ -18,17 +18,49 @@ namespace System
 
     public static partial class Activator
     {
+        private const Reflection.BindingFlags ConstructorDefault =
+            Reflection.BindingFlags.Instance | Reflection.BindingFlags.Public | Reflection.BindingFlags.CreateInstance;
+
         public static object? CreateInstance(
             [Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)] Type type,
-            params object?[]? args)
+            params object?[]? args) =>
+            CreateInstance(type, ConstructorDefault, null, args, null, null);
+
+        public static object? CreateInstance(
+            [Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)] Type type,
+            object?[]? args,
+            object?[]? activationAttributes) =>
+            CreateInstance(type, ConstructorDefault, null, args, null, activationAttributes);
+
+        public static object? CreateInstance(
+            [Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors | Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)] Type type,
+            Reflection.BindingFlags bindingAttr,
+            Reflection.Binder? binder,
+            object?[]? args,
+            Globalization.CultureInfo? culture) =>
+            CreateInstance(type, bindingAttr, binder, args, culture, null);
+
+        // As upstream's: the default lookup when none is given, activation attributes refused, then the constructors
+        // the type's annotations mark, bound as Type.DefaultBinder binds (MarkedConstructorBinding).
+        public static object? CreateInstance(
+            [Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors | Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)] Type type,
+            Reflection.BindingFlags bindingAttr,
+            Reflection.Binder? binder,
+            object?[]? args,
+            Globalization.CultureInfo? culture,
+            object?[]? activationAttributes)
         {
             ArgumentNullException.ThrowIfNull(type);
-            // As on .NET, no arguments bind the public parameterless constructor.
-            if (args is null || args.Length == 0)
+            const int LookupMask = 0x000000FF;
+            if (((int)bindingAttr & LookupMask) == 0)
             {
-                return CreateAnnotated(type, nonPublic: false);
+                bindingAttr |= ConstructorDefault;
             }
-            throw new PlatformNotSupportedException("Activator.CreateInstance with a runtime Type and constructor arguments is not available on this NetWasm platform.");
+            if (activationAttributes is { Length: > 0 })
+            {
+                throw new PlatformNotSupportedException("Activation Attributes are not supported.");
+            }
+            return Reflection.MarkedConstructorBinding.CreateInstance(type, bindingAttr, binder, args ?? [], culture);
         }
 
         public static object? CreateInstance(
@@ -40,7 +72,7 @@ namespace System
             bool nonPublic)
         {
             ArgumentNullException.ThrowIfNull(type);
-            return CreateAnnotated(type, nonPublic);
+            return CreateAnnotated(type, nonPublic, wrapExceptions: true);
         }
 
         // NetWasm: a program creates no types at run time and keeps no constructor it does not name, so a Type known
@@ -53,19 +85,38 @@ namespace System
         // exception in TargetInvocationException, so each such type costs a comparison and its construction. Every
         // other annotated type takes CreateAnnotatedInstance<T>, which throws or constructs as .NET does for it, and a
         // type no annotation names reaches NotAnnotated.
-        private static object? CreateAnnotated(Type type, bool nonPublic)
+        // Without wrapExceptions (BindingFlags.DoNotWrapExceptions), a constructor's exception is thrown as it is.
+        internal static object? CreateAnnotated(Type type, bool nonPublic, bool wrapExceptions)
         {
             object? created;
             try
             {
                 created = ConstructAnnotated(type);
             }
-            catch (Exception exception)
+            catch (Exception exception) when (wrapExceptions)
             {
                 throw new Reflection.TargetInvocationException(exception);
             }
             // ConstructAnnotated gives the Type back for a type it does not construct: never an object it constructed.
-            return ReferenceEquals(created, type) ? CreateAnnotatedInstance(type, nonPublic) : created;
+            if (!ReferenceEquals(created, type))
+            {
+                return created;
+            }
+            if (wrapExceptions)
+            {
+                return CreateAnnotatedInstance(type, nonPublic);
+            }
+            try
+            {
+                return CreateAnnotatedInstance(type, nonPublic);
+            }
+            catch (Reflection.TargetInvocationException wrapped) when (wrapped.InnerException is { } inner)
+            {
+                // CreateAnnotatedInstance<T> wraps a constructor's exception once, and nothing else: unwrapped, it is
+                // the constructor's own.
+                Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(inner);
+                throw;
+            }
         }
 
         // Placeholder: the annotated types constructed directly, each as its own case; any other Type is returned.
@@ -96,7 +147,7 @@ namespace System
             return CreateInstance<T>();
         }
 
-        private static PlatformNotSupportedException NotAnnotated(Type type) => new(
+        internal static PlatformNotSupportedException NotAnnotated(Type type) => new(
             $"Activator.CreateInstance cannot construct {type}: NetWasm constructs a Type known only at run time when the program passes that type to a [DynamicallyAccessedMembers] parameter or field that asks for its constructors.");
 
         // As upstream's ActivatorCache and CreateInstanceOfT: a value type, or a concrete class with

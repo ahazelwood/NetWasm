@@ -173,6 +173,52 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         Assert.Equal(message, error.Diagnostic.Message);
     }
 
+    // Without MarkedMembers there are no constructor tables, and nothing for InvokeMarked to run.
+    [Fact]
+    public void ACoreLibraryWithoutMarkedMembersHasNoTables()
+    {
+        using var fixture = new Fixture(activatorMembers: 4);
+
+        var services = fixture.Services();
+
+        Assert.IsType<EmptyProgramReducer>(services.MarkedMembers);
+        Assert.Same(NetWasm.Compiler.Analysis.Activation.NoMarkedMethodDescriptors.Instance, services.MarkedMethodDescriptors);
+        Assert.False(services.MarkedMethodDescriptors.Contains(fixture.AnyMethodInstance()));
+    }
+
+    // With MarkedMembers, its four placeholders are contract members, and one reducer writes the tables and knows the
+    // descriptors they hold.
+    [Fact]
+    public void MarkedMembersResolveTheirContractMembers()
+    {
+        using var fixture = new Fixture(activatorMembers: 4, markedMembers: 4);
+
+        var services = fixture.Services();
+
+        var reducer = Assert.IsType<NetWasm.Compiler.Analysis.Activation.MarkedMemberTableReducer>(services.MarkedMembers);
+        Assert.Same(reducer, services.MarkedMethodDescriptors);
+        Assert.False(reducer.Contains(fixture.AnyMethodInstance()));
+        Assert.Equal(["Constructor", "Default", "IsParamArray", "Value"],
+            fixture.MethodResolutions.Select(method => method.Name)
+                .Where(name => name is "Constructor" or "Default" or "IsParamArray" or "Value")
+                .Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(0, "System.Reflection.MarkedMembers must define exactly one 'Constructor'")]
+    [InlineData(1, "System.Reflection.MarkedMembers must define exactly one 'IsParamArray'")]
+    [InlineData(2, "System.Reflection.MarkedMembers must define exactly one 'Default'")]
+    [InlineData(3, "System.Reflection.MarkedMembers must define exactly one 'Value'")]
+    public void MarkedMembersNeedTheirContractMembers(int members, string message)
+    {
+        using var fixture = new Fixture(activatorMembers: 4, markedMembers: members);
+
+        var error = Assert.Throws<CompilerException>(() => fixture.Services());
+
+        Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
+        Assert.Equal(message, error.Diagnostic.Message);
+    }
+
     private sealed class Fixture : IDisposable, IMethodSpecializer, ITypeRepository, IFieldRepository,
         IMethodRepository, ITypeFinder, ITypeDefinitionResolver, ITypeIdentityResolver,
         IMethodInstanceResolver, ITypeRelationshipClassifier, IBaseTypeResolver, ICalledMethodResolver,
@@ -194,7 +240,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         // activatorMembers: -1 has no System.Activator; 0 an empty one; 1 adds ConstructAnnotated(Type), 2 also
         // CreateAnnotatedInstance(Type, bool), 3 also CreateAnnotatedInstance<T>(bool), 4 also NotAnnotated(Type).
         internal Fixture(bool withAssembly = false, bool withAssemblyOf = false, bool withTypeAssembly = false,
-            int assemblyQueryMembers = 0, int activatorMembers = -1)
+            int assemblyQueryMembers = 0, int activatorMembers = -1, int markedMembers = -1)
         {
             // A metadata-only in-memory assembly exercises factory composition;
             // behavioral inputs are supplied through the interfaces below.
@@ -236,6 +282,19 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
                     .. activatorMembers >= 2 ? [("CreateAnnotatedInstance", 2, 0)] : Array.Empty<(string, int, int)>(),
                     .. activatorMembers >= 3 ? [("CreateAnnotatedInstance", 1, 1)] : Array.Empty<(string, int, int)>(),
                     .. activatorMembers >= 4 ? [("NotAnnotated", 1, 0)] : Array.Empty<(string, int, int)>(),
+                ]);
+            }
+            if (markedMembers >= 0)
+            {
+                // MarkedMembers' placeholders (int32 stands in for their parameters' types), and Missing, whose Type an
+                // [Optional] parameter's default answers with.
+                AddType("System.Reflection", "Missing");
+                AddType("System.Reflection", "MarkedMembers",
+                [
+                    .. markedMembers >= 1 ? [("Constructor", true, 2)] : Array.Empty<(string, bool, int)>(),
+                    .. markedMembers >= 2 ? [("IsParamArray", true, 1)] : Array.Empty<(string, bool, int)>(),
+                    .. markedMembers >= 3 ? [("Default", true, 2)] : Array.Empty<(string, bool, int)>(),
+                    .. markedMembers >= 4 ? [("Value", true, 2)] : Array.Empty<(string, bool, int)>(),
                 ]);
             }
             var image = new BlobBuilder();
@@ -289,7 +348,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
                     new BlobEncoder(signature).MethodSignature(isInstanceMethod: !method.Static)
                         .Parameters(method.Parameters, result => result.Void(), parameters =>
                         {
-                            if (method.Parameters != 0) parameters.AddParameter().Type().Int32();
+                            for (var index = 0; index < method.Parameters; index++) parameters.AddParameter().Type().Int32();
                         });
                     metadata.AddMethodDefinition(MethodAttributes.Public | (method.Static ? MethodAttributes.Static : 0),
                         MethodImplAttributes.IL, metadata.GetOrAddString(method.Name), metadata.GetOrAddBlob(signature),
@@ -318,7 +377,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         {
             var method = GetMethod(new(source, metadataToken));
             if (methodDisplayName is "get_Assembly" or "GetEntryAssembly" or "Find" or "ConstructAnnotated" or
-                "CreateAnnotatedInstance" or "NotAnnotated")
+                "CreateAnnotatedInstance" or "NotAnnotated" or "Constructor" or "IsParamArray" or "Default" or "Value")
             {
                 // The methods a query on an assembly known only at run time calls to reach the Assembly it compares with,
                 // and Activator's placeholders and failure, whose instances the activation reducer keeps.
@@ -358,5 +417,11 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             return _image;
         }
         public void Dispose() => _assembly.Dispose();
+
+        internal MethodInstanceModel AnyMethodInstance()
+        {
+            var method = _assembly.Methods.Values.First();
+            return new(method, GetTypeIdentity(method.DeclaringType), [], method.Signature);
+        }
     }
 }

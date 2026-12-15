@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 using static NetWasm.Compiler.Tests.CompilerTestSupport;
@@ -171,9 +172,9 @@ public sealed class AnnotatedActivationCompilationTests
                             (Factory.Tagged(typeof(OnlyTagged)) > 0 ? 0 : 1) +
                             Expect<PlatformNotSupportedException>(() =>
                                 Activator.CreateInstance(Factory.Pick(input, typeof(OnlyProperties), typeof(OnlyTagged))));
-                    // Constructor arguments still need run-time constructor binding.
+                    // CreateInstance(Type, params object[]) marks the type's public constructors and binds to them.
                     case 20:
-                        return Expect<PlatformNotSupportedException>(() => Activator.CreateInstance(typeof(NoDefault), 1));
+                        return Activator.CreateInstance(typeof(NoDefault), 1) is NoDefault ? 0 : 1;
                     case 21:
                         return Factory.MakeLaterAsync(typeof(ViaAsync)).GetAwaiter().GetResult() is ViaAsync ? 0 : 1;
                     // A value type constructs with nonPublic true or false; Nullable<T> gives null either way.
@@ -288,6 +289,23 @@ public sealed class AnnotatedActivationCompilationTests
     // (its constructor, which an allocated class has anyway). The program has one CreateInstance(Type) call, so the
     // figure is the cost per type, not per call site. Measured at 166 bytes: about 98 for its case in the switch, 24 for
     // its constructor, 9 of static data, and 18 for the names in the name section the test modules carry.
+    // At Oz, known-argument specialization copies CreateAnnotated for the wrapExceptions its callers pass; the copy calls
+    // the placeholder as the method does, and runs in their place, so it is lowered too. Lowering only the program's own
+    // methods left the copy's placeholder call, and every Type threw PlatformNotSupportedException.
+    [Fact]
+    public void AKnownArgumentCopyOfTheActivationIsLoweredToo()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("AnnotatedActivationCopy", Source);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "Activation.EntryPoint", "Run", [],
+            Optimization: FinalWasmOptimization.Oz,
+            OptimizationOverrides: new(KnownArgumentSpecialization: ManagedKnownArgumentSpecialization.Enabled)));
+
+        Assert.Contains(result.Program.ConstructedMethods.Values, method => method.Method.Definition.Name == "CreateAnnotated");
+        Assert.Equal(0, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 0, WasmTarget.Wasm32,
+            result.StaticDataEnd));
+    }
+
     [Fact]
     public void TheCostFollowsTheAnnotatedTypesOnly()
     {
