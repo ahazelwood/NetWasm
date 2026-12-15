@@ -374,7 +374,10 @@ Create<Gadget>();                    // a generic T annotated the same way: type
 The type can reach the call any way, through fields, collections or other
 methods: what counts is that the program handed it to an annotated parameter or
 field somewhere. Construction is .NET's: a public parameterless constructor (a
-non-public one too with `nonPublic: true`), a value type's zero value, `null` for
+non-public one too with `nonPublic: true`, for a type an annotation marks with
+`NonPublicConstructors` or `All`; for any other type `nonPublic: true` finds no
+non-public constructor and throws `MissingMethodException`, as on Native AOT, which
+keeps none for it), a value type's zero value, `null` for
 `Nullable<T>`, `MissingMethodException` for an abstract class, an interface,
 `string`, an array or a class without a usable constructor, `ArgumentException`
 for a delegate type, and a constructor's exception wrapped in
@@ -392,7 +395,10 @@ these annotations, so their activation works unchanged.
 The cost follows the annotated types only. A program that never calls
 `CreateInstance(Type)` carries nothing for it. One that does carries a reference
 comparison and a construction for each type it passes to a constructor
-annotation, and nothing for its other classes. Constructor arguments
+annotation (about 150 bytes for a class with a public parameterless
+constructor), and nothing for its other classes. A type stays marked once the
+program passes it to an annotation, whatever the optimizer later does with that
+call. Constructor arguments
 (`CreateInstance(typeof(T), 1, "a")`) still need run-time constructor binding and
 throw `PlatformNotSupportedException`.
 

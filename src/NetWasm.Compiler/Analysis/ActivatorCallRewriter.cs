@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler;
 using NetWasm.Compiler.Core;
@@ -27,6 +26,8 @@ internal sealed class ActivatorCallRewriter(
     IMethodInstanceResolver methodInstances,
     ISymbolFormatter symbols) : IMethodRewriteRule
 {
+    private readonly ActivatorConstructionClassifier _constructions = new(typeDefinitions, methods, methodInstances, symbols);
+
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         var instructions = body.Instructions.ToArray();
@@ -45,32 +46,28 @@ internal sealed class ActivatorCallRewriter(
                 continue;
             }
             var createdType = AssertSingleClosedArgument(activator.Value);
-            var (kind, constructor) = Classify(createdType);
+            var (kind, constructor) = _constructions.Classify(createdType);
             switch (activator.Value.Definition.Name, kind)
             {
                 case ("HasDefaultConstructor", _):
-                    instructions[index] = Constant(call, kind is Construction.ZeroValue or Construction.Constructor);
+                    instructions[index] = Constant(call, kind is ActivatorConstruction.ZeroValue or ActivatorConstruction.Constructor);
                     break;
                 case ("HasNonPublicDefaultConstructor", _):
-                    instructions[index] = Constant(call, kind is Construction.NonPublicConstructor);
+                    instructions[index] = Constant(call, kind is ActivatorConstruction.NonPublicConstructor);
                     break;
-                case ("CreateNonPublicDefaultInstance", not Construction.NonPublicConstructor):
+                case ("CreateNonPublicDefaultInstance", not ActivatorConstruction.NonPublicConstructor):
                     // Activator.CreateInstance(Type, nonPublic: true) asks for this only for a T whose parameterless
                     // constructor is non-public; any other T keeps the managed body.
                     continue;
                 case ("CreateNonPublicDefaultInstance", _):
-                case (_, Construction.Constructor):
+                case (_, ActivatorConstruction.Constructor):
                     instructions[index] = call with
                     {
                         Operation = CilOperation.NewObject,
-                        Operand = new CilOperand.MethodInstance(ConstructedInstance(
-                            constructor!,
-                            createdType.Shape == CliTypeShape.GenericInstantiation
-                                ? createdType.TypeArguments
-                                : [])),
+                        Operand = new CilOperand.MethodInstance(constructor!),
                     };
                     break;
-                case (_, Construction.ZeroValue):
+                case (_, ActivatorConstruction.ZeroValue):
                     instructions[index] = call with
                     {
                         Operation = CilOperation.DefaultValue,
@@ -84,34 +81,6 @@ internal sealed class ActivatorCallRewriter(
             changed = true;
         }
         return changed ? body with { Instructions = [.. instructions] } : body;
-    }
-
-    private (Construction Kind, MethodDefinitionModel? Constructor) Classify(CliTypeIdentity createdType)
-    {
-        if (createdType.Shape is not (CliTypeShape.Primitive or CliTypeShape.Named or
-                CliTypeShape.GenericInstantiation) ||
-            createdType.CanonicalName == "primitive:string")
-        {
-            return (Construction.None, null);
-        }
-        var definition = typeDefinitions.ResolveTypeIdentity(createdType);
-        if (!createdType.IsValueType && (definition.IsInterface || definition.IsAbstract))
-        {
-            return (Construction.None, null);
-        }
-        var constructor = definition.Methods
-            .Select(methods.GetMethod)
-            .SingleOrDefault(candidate =>
-                candidate.Name == ".ctor" &&
-                !candidate.IsStatic &&
-                candidate.Signature.ParameterTypes.IsEmpty);
-        return constructor switch
-        {
-            null when createdType.IsValueType => (Construction.ZeroValue, null),
-            null => (Construction.None, null),
-            { IsPublic: true } => (Construction.Constructor, constructor),
-            _ => (Construction.NonPublicConstructor, constructor),
-        };
     }
 
     private static CilInstruction Constant(CilInstruction call, bool value) => call with
@@ -130,23 +99,5 @@ internal sealed class ActivatorCallRewriter(
                 "Activator.CreateInstance<T>() requires one closed type argument"));
         }
         return method.MethodArguments[0];
-    }
-
-    private MethodInstanceModel ConstructedInstance(
-        MethodDefinitionModel method,
-        ImmutableArray<CliTypeIdentity> typeArguments) =>
-        methodInstances.ResolveMethodInstance(
-            method.Key.Assembly,
-            method.Key.MetadataToken,
-            symbols.Format(method),
-            0,
-            new CliGenericContext(typeArguments, []));
-
-    private enum Construction
-    {
-        None,
-        ZeroValue,
-        Constructor,
-        NonPublicConstructor,
     }
 }

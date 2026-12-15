@@ -26,7 +26,7 @@ namespace System
             // As on .NET, no arguments bind the public parameterless constructor.
             if (args is null || args.Length == 0)
             {
-                return CreateAnnotatedInstance(type, nonPublic: false);
+                return CreateAnnotated(type, nonPublic: false);
             }
             throw new PlatformNotSupportedException("Activator.CreateInstance with a runtime Type and constructor arguments is not available on this NetWasm platform.");
         }
@@ -40,16 +40,40 @@ namespace System
             bool nonPublic)
         {
             ArgumentNullException.ThrowIfNull(type);
-            return CreateAnnotatedInstance(type, nonPublic);
+            return CreateAnnotated(type, nonPublic);
         }
 
         // NetWasm: a program creates no types at run time and keeps no constructor it does not name, so a Type known
         // only at run time is constructed by the types the program passes where .NET's trimming annotations ask for
         // constructors: a parameter, or a field, marked [DynamicallyAccessedMembers] with PublicParameterlessConstructor,
         // PublicConstructors, NonPublicConstructors or All, given a typeof(T) (Activator.CreateInstance's own parameter
-        // is one). The compiler replaces this call with a comparison of the Type with each of those types, each calling
-        // CreateAnnotatedInstance<T> for its type; any other Type reaches NotAnnotated (AnnotatedActivationReducer).
-        // Keeps a returning path, or the compiler would take the call to return nothing.
+        // is one). The compiler replaces the calls to the two placeholders below with comparisons of the Type with each
+        // of those types (AnnotatedActivationReducer). A type .NET constructs through a public parameterless constructor,
+        // or as its zero value, is constructed in ConstructAnnotated, inside the one handler that wraps a constructor's
+        // exception in TargetInvocationException, so each such type costs a comparison and its construction. Every
+        // other annotated type takes CreateAnnotatedInstance<T>, which throws or constructs as .NET does for it, and a
+        // type no annotation names reaches NotAnnotated.
+        private static object? CreateAnnotated(Type type, bool nonPublic)
+        {
+            object? created;
+            try
+            {
+                created = ConstructAnnotated(type);
+            }
+            catch (Exception exception)
+            {
+                throw new Reflection.TargetInvocationException(exception);
+            }
+            // ConstructAnnotated gives the Type back for a type it does not construct: never an object it constructed.
+            return ReferenceEquals(created, type) ? CreateAnnotatedInstance(type, nonPublic) : created;
+        }
+
+        // Placeholder: the annotated types constructed directly, each as its own case; any other Type is returned.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static object? ConstructAnnotated(Type type) => type;
+
+        // Placeholder: the other annotated types, each calling CreateAnnotatedInstance<T>; any other Type reaches
+        // NotAnnotated. Keeps a returning path, or the compiler would take the call to return nothing.
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static object? CreateAnnotatedInstance(Type type, bool nonPublic) =>
             type is null ? null : throw NotAnnotated(type);

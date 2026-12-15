@@ -135,6 +135,44 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         Assert.Equal(message, error.Diagnostic.Message);
     }
 
+    // A core library without Activator answers no CreateInstance(Type): the program gets no activation reducer.
+    [Fact]
+    public void ACoreLibraryWithoutActivatorHasNoAnnotatedActivations()
+    {
+        using var fixture = new Fixture();
+
+        Assert.IsType<EmptyProgramReducer>(fixture.Services().AnnotatedActivations);
+    }
+
+    // With Activator, its two placeholders, the construction they call and the failure for an unannotated Type are
+    // contract members.
+    [Fact]
+    public void AnnotatedActivationsResolveTheirContractMembers()
+    {
+        using var fixture = new Fixture(activatorMembers: 4);
+
+        Assert.IsType<NetWasm.Compiler.Analysis.Activation.AnnotatedActivationReducer>(fixture.Services().AnnotatedActivations);
+        Assert.Equal(["ConstructAnnotated", "CreateAnnotatedInstance", "NotAnnotated"],
+            fixture.MethodResolutions.Select(method => method.Name).Order(StringComparer.Ordinal));
+    }
+
+    // A core library with Activator ships with the compiler, so one without any of the members does not match it, and
+    // the build fails naming the member.
+    [Theory]
+    [InlineData(0, "System.Activator must define exactly one 'ConstructAnnotated'")]
+    [InlineData(1, "System.Activator must define exactly one 'CreateAnnotatedInstance' non-generic method")]
+    [InlineData(2, "System.Activator must define exactly one 'CreateAnnotatedInstance' generic method")]
+    [InlineData(3, "System.Activator must define exactly one 'NotAnnotated'")]
+    public void AnnotatedActivationsNeedTheirContractMembers(int members, string message)
+    {
+        using var fixture = new Fixture(activatorMembers: members);
+
+        var error = Assert.Throws<CompilerException>(() => fixture.Services());
+
+        Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
+        Assert.Equal(message, error.Diagnostic.Message);
+    }
+
     private sealed class Fixture : IDisposable, IMethodSpecializer, ITypeRepository, IFieldRepository,
         IMethodRepository, ITypeFinder, ITypeDefinitionResolver, ITypeIdentityResolver,
         IMethodInstanceResolver, ITypeRelationshipClassifier, IBaseTypeResolver, ICalledMethodResolver,
@@ -153,8 +191,10 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
 
         // assemblyQueryMembers: 1 adds RuntimeAssembly.Find, 2 also Assembly.GetEntryAssembly(), 3 also the type table's
         // EntryAssembly reader; Find beside a same-named instance method, which is not the one.
+        // activatorMembers: -1 has no System.Activator; 0 an empty one; 1 adds ConstructAnnotated(Type), 2 also
+        // CreateAnnotatedInstance(Type, bool), 3 also CreateAnnotatedInstance<T>(bool), 4 also NotAnnotated(Type).
         internal Fixture(bool withAssembly = false, bool withAssemblyOf = false, bool withTypeAssembly = false,
-            int assemblyQueryMembers = 0)
+            int assemblyQueryMembers = 0, int activatorMembers = -1)
         {
             // A metadata-only in-memory assembly exercises factory composition;
             // behavioral inputs are supplied through the interfaces below.
@@ -188,6 +228,16 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
                 AddType("System.Reflection", "RuntimeAssembly", ("Of", true, 0), ("Find", false, 0), ("Find", true, 1));
             else if (withAssemblyOf) AddType("System.Reflection", "RuntimeAssembly", ("Of", true, 0));
             if (assemblyQueryMembers >= 3) AddType("System", "RuntimeTypeTable", ("EntryAssembly", true, 0));
+            if (activatorMembers >= 0)
+            {
+                AddActivator(
+                [
+                    .. activatorMembers >= 1 ? [("ConstructAnnotated", 1, 0)] : Array.Empty<(string, int, int)>(),
+                    .. activatorMembers >= 2 ? [("CreateAnnotatedInstance", 2, 0)] : Array.Empty<(string, int, int)>(),
+                    .. activatorMembers >= 3 ? [("CreateAnnotatedInstance", 1, 1)] : Array.Empty<(string, int, int)>(),
+                    .. activatorMembers >= 4 ? [("NotAnnotated", 1, 0)] : Array.Empty<(string, int, int)>(),
+                ]);
+            }
             var image = new BlobBuilder();
             new ManagedPEBuilder(new(imageCharacteristics: Characteristics.Dll), new(metadata), new()).Serialize(image);
             _image = image.ToArray();
@@ -200,6 +250,33 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             Input = new(new(new(Assembly, 0x060000fe), FindType("System.Object").Key, "Run", true,
                 MethodSignatureModel.Create(CliValueKind.Void), 0), 0, [], []);
             Specialized = Input with { Instructions = [new(0, 1, CilOperation.Nop, new CilOperand.None())], MaxStack = 1 };
+
+            // System.Activator's static methods, each with its parameters (int32 stands in for their types) and generic
+            // parameters.
+            void AddActivator((string Name, int Parameters, int GenericParameters)[] methods)
+            {
+                metadata.AddTypeDefinition(TypeAttributes.Public, metadata.GetOrAddString("System"),
+                    metadata.GetOrAddString("Activator"), default, MetadataTokens.FieldDefinitionHandle(1),
+                    MetadataTokens.MethodDefinitionHandle(methodRow));
+                foreach (var method in methods)
+                {
+                    var signature = new BlobBuilder();
+                    new BlobEncoder(signature).MethodSignature(genericParameterCount: method.GenericParameters)
+                        .Parameters(method.Parameters, result => result.Type().Object(), parameters =>
+                        {
+                            for (var index = 0; index < method.Parameters; index++) parameters.AddParameter().Type().Int32();
+                        });
+                    var handle = metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static,
+                        MethodImplAttributes.IL, metadata.GetOrAddString(method.Name), metadata.GetOrAddBlob(signature),
+                        -1, MetadataTokens.ParameterHandle(1));
+                    for (var index = 0; index < method.GenericParameters; index++)
+                    {
+                        metadata.AddGenericParameter(handle, GenericParameterAttributes.None,
+                            metadata.GetOrAddString("T"), index);
+                    }
+                    methodRow++;
+                }
+            }
 
             void AddType(string ns, string name, params (string Name, bool Static, int Parameters)[] methods)
             {
@@ -240,9 +317,11 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             string methodDisplayName, int ilOffset, CliGenericContext? genericContext = null)
         {
             var method = GetMethod(new(source, metadataToken));
-            if (methodDisplayName is "get_Assembly" or "GetEntryAssembly" or "Find")
+            if (methodDisplayName is "get_Assembly" or "GetEntryAssembly" or "Find" or "ConstructAnnotated" or
+                "CreateAnnotatedInstance" or "NotAnnotated")
             {
-                // The methods a query on an assembly known only at run time calls to reach the Assembly it compares with.
+                // The methods a query on an assembly known only at run time calls to reach the Assembly it compares with,
+                // and Activator's placeholders and failure, whose instances the activation reducer keeps.
                 Assert.Equal(methodDisplayName, method.Name);
                 MethodResolutions.Add(method);
                 return new(method, GetTypeIdentity(method.DeclaringType), [], method.Signature);

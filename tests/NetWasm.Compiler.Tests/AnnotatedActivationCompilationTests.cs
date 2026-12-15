@@ -40,6 +40,17 @@ public sealed class AnnotatedActivationCompilationTests
         public class OnlyProperties { public int A { get; set; } }
         public class OnlyTagged { }
         public delegate void Callback();
+        public class ViaAsync { }
+        public class PrivateOnly { private PrivateOnly() { } }
+        public class Unmarked { public static int Made; public Unmarked() => Made++; }
+        public class Fresh { }
+        public struct Pair<T> { public T A; }
+        public struct ThrowsValue { public int X; public ThrowsValue() => throw new InvalidOperationException("value"); }
+        public class ThrowsMissing { public ThrowsMissing() => throw new MissingMethodException("inner"); }
+        public class ThrowsWrapped
+        {
+            public ThrowsWrapped() => throw new TargetInvocationException(new InvalidOperationException("wrapped"));
+        }
 
         [AttributeUsage(AttributeTargets.Parameter)]
         public sealed class TagAttribute<T> : Attribute { }
@@ -72,6 +83,15 @@ public sealed class AnnotatedActivationCompilationTests
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             public static int Tagged([Tag<int>] Type type) => type.Name.Length;
+
+            // The await splits the method in two; the annotation is on the method as written.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static async System.Threading.Tasks.Task<object?> MakeLaterAsync(
+                [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
+            {
+                await System.Threading.Tasks.Task.CompletedTask;
+                return Activator.CreateInstance(type);
+            }
 
             // A Type the analysis cannot name: whichever the input picks.
             [MethodImpl(MethodImplOptions.NoInlining)]
@@ -154,8 +174,60 @@ public sealed class AnnotatedActivationCompilationTests
                     // Constructor arguments still need run-time constructor binding.
                     case 20:
                         return Expect<PlatformNotSupportedException>(() => Activator.CreateInstance(typeof(NoDefault), 1));
+                    case 21:
+                        return Factory.MakeLaterAsync(typeof(ViaAsync)).GetAwaiter().GetResult() is ViaAsync ? 0 : 1;
+                    // A value type constructs with nonPublic true or false; Nullable<T> gives null either way.
+                    case 22:
+                        return (Activator.CreateInstance(typeof(Valued), true) is Valued { X: 7 } ? 0 : 1) +
+                            (Activator.CreateInstance(typeof(Valued), false) is Valued { X: 7 } ? 0 : 1) +
+                            (Activator.CreateInstance(typeof(Zero), true) is Zero { X: 0 } ? 0 : 1) +
+                            (Activator.CreateInstance(typeof(Valued?), true) is null ? 0 : 1);
+                    // A constructor's exception is wrapped once, whatever it is, through every overload.
+                    case 23:
+                        return Wrapped<InvalidOperationException>(() => Activator.CreateInstance(typeof(Throws), true)) +
+                            Wrapped<InvalidOperationException>(() => Factory.MakeAll(typeof(Throws))) +
+                            Wrapped<InvalidOperationException>(() => Factory.Make(typeof(ThrowsValue)));
+                    case 24:
+                        return Wrapped<MissingMethodException>(() => Factory.Make(typeof(ThrowsMissing))) +
+                            Wrapped<TargetInvocationException>(() => Factory.Make(typeof(ThrowsWrapped)));
+                    // A generic value type without a constructor is its zero value; each call constructs a new object.
+                    case 25:
+                        return (Factory.Make(typeof(Pair<long>)) is Pair<long> { A: 0 } ? 0 : 1) +
+                            (Factory.Make(typeof(Fresh)) is Fresh first && Factory.Make(typeof(Fresh)) is Fresh second &&
+                                !ReferenceEquals(first, second) ? 0 : 1);
+                    case 26:
+                        return Expect<MissingMethodException>(() => Activator.CreateInstance(typeof(Abstract), true)) +
+                            Expect<MissingMethodException>(() => Activator.CreateInstance(typeof(IShape), true)) +
+                            Expect<MissingMethodException>(() => Activator.CreateInstance(typeof(NoDefault), true));
+                    // NetWasm differs from desktop from here too.
+                    // A private constructor is reached only for a type an annotation marks with NonPublicConstructors:
+                    // PrivateOnly reaches only a PublicParameterlessConstructor annotation, so nonPublic: true finds no
+                    // constructor, as on Native AOT; desktop constructs it.
+                    case 27:
+                        return Expect<MissingMethodException>(() => Factory.Make(typeof(PrivateOnly))) +
+                            Expect<MissingMethodException>(() =>
+                                Activator.CreateInstance(Factory.Pick(input, typeof(Plain), typeof(PrivateOnly)), true));
+                    // An object's GetType() is not an annotated source: a class the program allocates and constructs
+                    // directly is still not constructed by Type, and its constructor does not run.
+                    case 28:
+                        return Expect<PlatformNotSupportedException>(() =>
+                            Activator.CreateInstance(new Unmarked().GetType())) + (Unmarked.Made == 1 ? 0 : 1);
                     default:
                         return 99;
+                }
+            }
+
+            // A TargetInvocationException whose inner exception is TInner.
+            private static int Wrapped<TInner>(Func<object?> action) where TInner : Exception
+            {
+                try
+                {
+                    action();
+                    return 10;
+                }
+                catch (TargetInvocationException error) when (error.InnerException?.GetType() == typeof(TInner))
+                {
+                    return 0;
                 }
             }
 
@@ -174,6 +246,8 @@ public sealed class AnnotatedActivationCompilationTests
         }
         """;
 
+    private const int LastCase = 28;
+
     public static TheoryData<WasmTarget, FinalWasmOptimization, int> Cases()
     {
         var data = new TheoryData<WasmTarget, FinalWasmOptimization, int>();
@@ -185,7 +259,7 @@ public sealed class AnnotatedActivationCompilationTests
             (WasmTarget.Wasm32, FinalWasmOptimization.O3),
         })
         {
-            for (var input = 0; input <= 20; input++)
+            for (var input = 0; input <= LastCase; input++)
             {
                 data.Add(target, optimization, input);
             }
@@ -205,7 +279,10 @@ public sealed class AnnotatedActivationCompilationTests
 
     // Pay to play: what CreateInstance(Type) costs follows the types the program passes to constructor annotations,
     // not the classes it has. Eight more allocated classes with public parameterless constructors, never passed to one,
-    // add nothing to the program that calls it; each annotated type adds a comparison and its construction.
+    // add nothing to the program that calls it; each annotated type adds a comparison and its construction in place
+    // (its constructor, which an allocated class has anyway). The program has one CreateInstance(Type) call, so the
+    // figure is the cost per type, not per call site. Measured at 166 bytes: about 98 for its case in the switch, 24 for
+    // its constructor, 9 of static data, and 18 for the names in the name section the test modules carry.
     [Fact]
     public void TheCostFollowsTheAnnotatedTypesOnly()
     {
@@ -218,8 +295,11 @@ public sealed class AnnotatedActivationCompilationTests
         // The eight unrelated classes cost what they cost without CreateInstance(Type); a few bytes may move with wider
         // indices elsewhere in the module.
         Assert.InRange(Math.Abs((unrelated - none) - (one - noneFewer)), 0, 64);
-        Assert.InRange((eight - one) / 7, 1, 400);
+        Assert.InRange((eight - one) / 7, 1, PerTypeBound);
     }
+
+    // Bytes per annotated type, names included.
+    private const int PerTypeBound = 200;
 
     private static int Size(int annotated, int others, bool activate = true)
     {
@@ -227,10 +307,7 @@ public sealed class AnnotatedActivationCompilationTests
         var classes = string.Join("\n", Enumerable.Range(0, annotated).Select(index => $"public class A{index} {{ }}")
             .Concat(Enumerable.Range(0, others).Select(index => $"public class O{index} {{ public int V = {index}; }}")));
         var uses = string.Join("\n", Enumerable.Range(0, others).Select(index => $"total += new O{index}().V;"));
-        var activations = activate
-            ? string.Join("\n", Enumerable.Range(0, annotated).Select(index =>
-                $"total += Activator.CreateInstance(input > {index} ? typeof(A{index}) : typeof(A0)) is null ? 0 : 1;"))
-            : "";
+        var activation = activate ? "total += Activator.CreateInstance(Hide(input)) is null ? 0 : 1;" : "";
         var marks = string.Join("\n", Enumerable.Range(0, annotated).Select(index => $"Keep(typeof(A{index}));"));
         var assembly = assets.CompileSource($"AnnotatedActivationSize{annotated}{others}{activate}", $$"""
             using System;
@@ -243,12 +320,16 @@ public sealed class AnnotatedActivationCompilationTests
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 private static void Keep([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type) { }
 
+                // A Type the analysis cannot name, so the call marks nothing itself.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static Type Hide(int input) => input > 5 ? typeof(string) : typeof(object);
+
                 public static int Run(int input)
                 {
                     var total = 0;
                     {{marks}}
                     {{uses}}
-                    {{activations}}
+                    {{activation}}
                     return total;
                 }
             }

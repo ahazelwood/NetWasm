@@ -170,18 +170,23 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                 return EmptyProgramReducer.Instance;
             }
             var members = activator.Methods.Select(methodRepository.GetMethod).ToArray();
-            var placeholder = members.ContractMember(method => method.Name == "CreateAnnotatedInstance" &&
+            var direct = members.ContractMember(method => method.Name == "ConstructAnnotated", "System.Activator",
+                "ConstructAnnotated");
+            var remaining = members.ContractMember(method => method.Name == "CreateAnnotatedInstance" &&
                 method.GenericArity == 0, "System.Activator", "CreateAnnotatedInstance", "non-generic method");
             var construction = members.ContractMember(method => method.Name == "CreateAnnotatedInstance" &&
                 method.GenericArity == 1, "System.Activator", "CreateAnnotatedInstance", "generic method");
             var notAnnotated = members.ContractMember(method => method.Name == "NotAnnotated", "System.Activator",
                 "NotAnnotated");
-            var instance = Instance(placeholder);
-            return new Activation.AnnotatedActivationReducer(calls, placeholder.Key, construction, Instance(notAnnotated),
-                instance.Signature.ParameterSignatureTypes,
+            return new Activation.AnnotatedActivationReducer(calls, Placeholder(direct), Placeholder(remaining),
+                construction, Instance(notAnnotated),
                 new Activation.AnnotatedConstructorTypes(calls, new DynamicallyAccessedMembersReaderFactory().Create(metadata),
                     graphs, stacks, provenance),
+                new ActivatorConstructionClassifier(typeDefinitions, methodRepository, methodInstances, symbols),
                 methodInstances, bodies);
+
+            Activation.AnnotatedActivationPlaceholder Placeholder(MethodDefinitionModel method) =>
+                new(method.Key, Instance(method).Signature.ParameterSignatureTypes);
         }
 
         // Queries on an assembly known only at run time compare it with the Assembly objects the program reaches, as it

@@ -20,7 +20,9 @@ namespace NetWasm.Compiler.Analysis.Activation;
 // a generic method or type is specialized for its arguments, or a local that holds one), as attribute queries prove
 // their targets. A value the proof cannot name (a Type parameter, field or call result) adds nothing: the annotation
 // on its own source made that source's site add the type, as the trimmer checks annotations, one method at a time.
-// So the set holds only types the program hands to an annotated parameter or field, never every type it has.
+// So the set holds only types the program hands to an annotated parameter or field, never every type it has. Each type
+// also records whether any of its sites asks for NonPublicConstructors (or All): only such a type may be constructed
+// through a non-public constructor, as only then does the trimmer keep one.
 internal sealed class AnnotatedConstructorTypes(
     ICalledMethodResolver calls,
     IDynamicallyAccessedMembersReader annotations,
@@ -31,15 +33,29 @@ internal sealed class AnnotatedConstructorTypes(
     // PublicParameterlessConstructor (1), PublicConstructors (3, which includes it) and NonPublicConstructors (4); All
     // (-1) sets both bits.
     private const int Constructors = 1 | 4;
+    private const int NonPublicConstructors = 4;
 
     // Each body's types, by method, while the program carries the same body.
-    private readonly ConcurrentDictionary<string, (CilMethodBody Body, ImmutableArray<CliTypeIdentity> Types)> _found =
-        new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (CilMethodBody Body, ImmutableArray<AnnotatedConstructorType> Types)>
+        _found = new(StringComparer.Ordinal);
 
-    public ImmutableArray<CliTypeIdentity> Find(ReachableProgram program)
+    // Every type any round has found. A site an optimization later removes (a call inlined into its caller, where the
+    // annotated parameter is gone) still passed its type as the program is written, so a type stays once found: the
+    // set only grows, which also ends the reduction.
+    private readonly Dictionary<CliTypeIdentity, bool> _types = [];
+
+    public ImmutableArray<AnnotatedConstructorType> Find(ReachableProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
-        var types = new HashSet<CliTypeIdentity>();
+        lock (_types)
+        {
+            return Grow(program);
+        }
+    }
+
+    private ImmutableArray<AnnotatedConstructorType> Grow(ReachableProgram program)
+    {
+        var types = _types;
         foreach (var method in program.Methods.Values.Concat(program.ConstructedMethods.Values))
         {
             var name = method.Method.CanonicalName;
@@ -48,38 +64,43 @@ internal sealed class AnnotatedConstructorTypes(
                 found = (method.Body, Read(method.Body));
                 _found[name] = found;
             }
-            types.UnionWith(found.Types);
+            foreach (var type in found.Types)
+            {
+                types[type.Type] = types.GetValueOrDefault(type.Type) || type.NonPublic;
+            }
         }
-        return [.. types.OrderBy(type => type.CanonicalName, StringComparer.Ordinal)];
+        return [.. types.Select(type => new AnnotatedConstructorType(type.Key, type.Value))
+            .OrderBy(type => type.Type.CanonicalName, StringComparer.Ordinal)];
     }
 
-    private ImmutableArray<CliTypeIdentity> Read(CilMethodBody body)
+    private ImmutableArray<AnnotatedConstructorType> Read(CilMethodBody body)
     {
-        var sites = new List<(int Offset, int Depth)>();
+        var sites = new List<(int Offset, int Depth, int Members)>();
         foreach (var instruction in body.Instructions)
         {
-            sites.AddRange(Sites(instruction).Select(depth => (instruction.Offset, depth)));
+            sites.AddRange(Sites(instruction).Select(site => (instruction.Offset, site.Depth, site.Members)));
         }
         if (sites.Count == 0)
         {
             return [];
         }
         var proofs = provenance.Analyze(stacks.Validate(graphs.Build(body)));
-        var types = ImmutableArray.CreateBuilder<CliTypeIdentity>();
-        foreach (var (offset, depth) in sites)
+        var types = ImmutableArray.CreateBuilder<AnnotatedConstructorType>();
+        foreach (var (offset, depth, members) in sites)
         {
             // An instruction no path reaches has no stack to read.
             if (proofs.TryGetValue(offset, out var stack) &&
                 stack[stack.Length - depth] is { Kind: AttributeValueKind.Type, Type: { } type })
             {
-                types.Add(type);
+                types.Add(new(type, (members & NonPublicConstructors) != 0));
             }
         }
         return types.ToImmutable();
     }
 
-    // The annotated values an instruction consumes, each as its depth from the top of the stack it reads (1 is the top).
-    private IEnumerable<int> Sites(CilInstruction instruction)
+    // The annotated values an instruction consumes, each as its depth from the top of the stack it reads (1 is the top),
+    // with the members its annotation asks for.
+    private IEnumerable<(int Depth, int Members)> Sites(CilInstruction instruction)
     {
         switch (instruction.Operation)
         {
@@ -88,15 +109,16 @@ internal sealed class AnnotatedConstructorTypes(
                 var count = method.Signature.ParameterSignatureTypes.Length;
                 for (var parameter = 0; parameter < count; parameter++)
                 {
-                    if ((annotations.Parameter(method.Definition.Key, parameter) & Constructors) != 0)
+                    var members = annotations.Parameter(method.Definition.Key, parameter);
+                    if ((members & Constructors) != 0)
                     {
-                        yield return count - parameter;
+                        yield return (count - parameter, members);
                     }
                 }
                 break;
             case CilOperation.StoreField or CilOperation.StoreStaticField
-                when (annotations.Field(FieldKey(instruction.Operand)) & Constructors) != 0:
-                yield return 1;
+                when annotations.Field(FieldKey(instruction.Operand)) is var stored && (stored & Constructors) != 0:
+                yield return (1, stored);
                 break;
         }
     }
@@ -105,3 +127,7 @@ internal sealed class AnnotatedConstructorTypes(
         ? field.Value.Definition.Key
         : ((CilOperand.Entity)operand).Key;
 }
+
+// A type the program passes to a constructor annotation, and whether any such annotation asks for its non-public
+// constructors.
+internal sealed record AnnotatedConstructorType(CliTypeIdentity Type, bool NonPublic);

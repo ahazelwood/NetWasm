@@ -13,8 +13,8 @@ internal interface ICompilerHandledCallClassifier
     bool Handles(MethodInstanceModel method);
 }
 
-// A registered runtime intrinsic, a host import (JavaScript, WIT or native), a reachability marker and an attribute
-// query: their bodies are placeholders or stubs, so what turns a call into other code (inlining, known-argument copies)
+// A registered runtime intrinsic, a host import (JavaScript, WIT or native), a reachability marker, an attribute query
+// and the annotated-activation placeholder: their bodies are placeholders or stubs, so what turns a call into other code (inlining, known-argument copies)
 // leaves these calls as they are.
 internal sealed class CompilerHandledCallClassifier(IRuntimeIntrinsicRegistry intrinsics) : ICompilerHandledCallClassifier
 {
@@ -27,6 +27,7 @@ internal sealed class CompilerHandledCallClassifier(IRuntimeIntrinsicRegistry in
         return _intrinsics.TryGetIntrinsic(definition.Key, out _) ||
             definition.JSImport is not null || definition.WitImport is not null || definition.NativeImport is not null ||
             ReachabilityMarkers.IsMarker(method) ||
-            AttributeQueryApis.IsQuery(method);
+            AttributeQueryApis.IsQuery(method) ||
+            Activation.AnnotatedActivationApis.IsPlaceholder(method);
     }
 }
