@@ -631,6 +631,7 @@ NetWasm.Compiler.Tests.PackedSimdLaneSemanticsTests
 NetWasm.Compiler.Tests.PackedValueLayoutResolverTests
 NetWasm.Compiler.Tests.PatternCompilationTests
 NetWasm.Compiler.Tests.PayForPlayFormattingCompilationTests
+NetWasm.Compiler.Tests.PayToPlaySizeTests
 NetWasm.Compiler.Tests.Pipeline.DeclinedJavaScriptBindingReporterTests
 NetWasm.Compiler.Tests.Pipeline.ImportParityVerifierTests
 NetWasm.Compiler.Tests.Pipeline.PipelineReaderTests
