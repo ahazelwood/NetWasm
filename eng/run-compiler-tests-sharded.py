@@ -326,10 +326,15 @@ def main() -> int:
         })
         requested = str(args.shard_count) if args.shard_count is not None else None
         shard_count = resolve_shard_count(len(method_counts), requested)
-        timings_path = source / "eng" / "compiler-test-durations.json"
+        # The pull request tier's history leaves out the rest of the suite, whose methods would all fall back to an
+        # average; an unrestricted run is planned from the full history.
+        timings_path = source / "eng" / (
+            "compiler-test-durations.json" if args.classes is not None
+            else "compiler-test-full-durations.json")
         weights, fallback_methods = shard_module.load_timing_weights(
             timings_path,
             method_counts,
+            test_cases,
         )
         case_weights = shard_module.load_case_timing_weights(timings_path)
         items = shard_module.create_execution_items(
@@ -337,7 +342,8 @@ def main() -> int:
             weights,
             case_weights,
         )
-        shards = shard_module.create_execution_shards(items, shard_count)
+        # Each shard runs its tests one at a time (xUnit.MaxParallelThreads=1), so one lane, not CI's four.
+        shards = shard_module.create_execution_shards(items, shard_count, parallel_lanes=1)
         shared_test_output = (
             find_test_output(project, args.configuration)
             if args.coverage_output is not None
