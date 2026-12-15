@@ -412,7 +412,10 @@ Where NetWasm differs on purpose: a constructor with a `ref`/`out`, pointer,
 `PlatformNotSupportedException` naming the type (desktop runs it);
 `BindingFlags.Static` without `Instance` finds no constructor and throws
 `MissingMethodException` (desktop still constructs through the instance
-constructor); and strings and arrays are not constructed from arguments.
+constructor); strings and arrays are not constructed from arguments; and an open
+generic definition such as `typeof(List<>)` or a pointer type throws
+`PlatformNotSupportedException` (desktop throws `ArgumentException` and
+`NotSupportedException`).
 
 Any other type throws `PlatformNotSupportedException` naming it, where desktop
 .NET constructs it. This includes a type that reaches the call only through
@@ -426,12 +429,13 @@ these annotations, so their activation works unchanged.
 
 The cost follows the marked types only. A program that never calls
 `CreateInstance` carries nothing for it. One that calls `CreateInstance(Type)`
-carries a reference comparison and a construction for each marked type (about 150
-bytes for a class with a public parameterless constructor), and nothing for its
-other classes. One that passes arguments also carries the binder once and, per
-marked type, a table of its constructors and their descriptors
-(about 600 bytes for a class with two public constructors). A type stays marked once the program marks it, whatever the
-optimizer later does with that call.
+carries a reference comparison and a construction for each marked type (about 220
+bytes of the shipped module for a class with a public parameterless constructor,
+measured at `Oz`), and nothing for its other classes. One that passes arguments
+also carries the binder once and, per marked type, a table of its constructors and
+their descriptors (about 600 bytes for a class with two public constructors). A
+type stays marked once the program marks it, whatever the optimizer later does
+with that call.
 
 This opens up code that creates objects from a `Type` it is given:
 - plug-in and handler registries filled with `typeof(...)`;
