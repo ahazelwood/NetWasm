@@ -344,7 +344,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var component = Path.Combine(assets.Directory, "streams.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
-        await RunComponentTool("bash", assets.Root,
+        await RunComponentTool(NetWasm.Compiler.Tests.Correctness.BashLocator.Resolve(), assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");
@@ -481,7 +481,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var component = Path.Combine(assets.Directory, "input.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
-        await RunComponentTool("bash", assets.Root,
+        await RunComponentTool(NetWasm.Compiler.Tests.Correctness.BashLocator.Resolve(), assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");
@@ -2956,7 +2956,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var component = Path.Combine(assets.Directory, "files.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
-        await RunComponentTool("bash", assets.Root,
+        await RunComponentTool(NetWasm.Compiler.Tests.Correctness.BashLocator.Resolve(), assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");
@@ -3082,7 +3082,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var component = Path.Combine(assets.Directory, "managed.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
-        await RunComponentTool("bash", assets.Root,
+        await RunComponentTool(NetWasm.Compiler.Tests.Correctness.BashLocator.Resolve(), assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");

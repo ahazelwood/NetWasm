@@ -88,7 +88,7 @@ internal sealed class LinkedCorpusBuildPlanFactory : ILinkedCorpusBuildPlanFacto
         if (request.Target == WasmTarget.Wasm64)
             features = features.Add("--enable-memory64");
         var steps = ImmutableArray.CreateBuilder<LinkedCorpusBuildStep>();
-        Add(LinkedCorpusBuildStage.NativeRuntime, "bash",
+        Add(LinkedCorpusBuildStage.NativeRuntime, BashLocator.Resolve(),
             [Path.Combine(request.RepositoryRoot, "eng", "build-netwasm-runtime.sh"),
              "--collector", request.Tools.Collector,
              "--runtime-layout", request.RuntimeLayoutPath, "--target", target,
