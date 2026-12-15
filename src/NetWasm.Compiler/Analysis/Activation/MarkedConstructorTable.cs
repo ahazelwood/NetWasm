@@ -54,11 +54,11 @@ internal sealed class MarkedConstructorTable(
     }
 
     private static bool Keeps(AnnotatedConstructorType marked, MethodDefinitionModel constructor) =>
-        constructor.IsPublic
+        marked.Named.Contains(constructor.Key) || (constructor.IsPublic
         ? marked.AllPublic ||
             (marked.Members & AnnotatedConstructorType.PublicParameterlessConstructor) != 0 &&
             constructor.Signature.ParameterTypes.IsEmpty
-        : marked.NonPublic;
+        : marked.NonPublic);
 
     private MethodInstanceModel Instance(MethodDefinitionModel constructor, CliTypeIdentity type) =>
         methodInstances.ResolveMethodInstance(constructor.Key.Assembly, constructor.Key.MetadataToken,

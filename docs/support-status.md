@@ -357,17 +357,27 @@ it still throw `PlatformNotSupportedException`.
 `CreateInstance(Type, params object[] args)` and the overloads that take
 `BindingFlags`, a `Binder`, a `CultureInfo` and activation attributes construct
 the types the program marks with .NET's trimming annotations for their
-constructors, as a Native AOT app does: the program passes it to a parameter or
-field marked `[DynamicallyAccessedMembers]` with
-`PublicParameterlessConstructor`, `PublicConstructors`, `NonPublicConstructors`
-or `All`. `CreateInstance`'s own parameter is one, so
-`Activator.CreateInstance(typeof(Widget), 1, "a")` works, and so does a
-library's annotated factory. The value can be a `typeof`, a generic `T`
-annotated the same way (also forwarded from one generic method to another),
-either arm of a conditional, a local assigned on several paths, a
-`static readonly Type` field, an element of an array of `typeof`s read at a
-constant index, or `Type.GetType("Namespace.Name")` with a constant name,
-resolved at build time.
+constructors, as a Native AOT app does. A type is marked when the program:
+
+- passes it to a parameter, field or return value marked
+  `[DynamicallyAccessedMembers]` with `PublicParameterlessConstructor`,
+  `PublicConstructors`, `NonPublicConstructors` or `All`. `CreateInstance`'s own
+  parameter is one, so `Activator.CreateInstance(typeof(Widget), 1, "a")` works,
+  and so does a library's annotated factory. The value can be a `typeof`, a
+  generic `T` (also forwarded from one generic method to another), either arm of a
+  conditional, a local assigned on several paths, a `static readonly Type` field,
+  an element of an array of `typeof`s read at a constant index, or
+  `Type.GetType("Namespace.Name")` with a constant name, resolved at build time;
+- uses it as the generic argument of a type or method whose generic parameter
+  carries the annotation;
+- allocates it and it derives from, or implements, a type whose declaration
+  carries the annotation. `CreateInstance(obj.GetType())` then works for such an
+  object (an annotated generic interface is not followed);
+- names it in a `[DynamicDependency]` on a method it runs: by kinds of member
+  (`DynamicallyAccessedMemberTypes.PublicConstructors`), or one constructor by its
+  documentation signature (`"#ctor(System.Int32)"`; a generic argument written in
+  braces matches nothing), on a `typeof`, a type name with its assembly, or the
+  method's own type.
 
 ```csharp
 public static object Create(
@@ -389,8 +399,9 @@ fits. `BindingFlags.ExactBinding`, `DoNotWrapExceptions` and a custom `Binder`
 work as on desktop; non-empty activation attributes throw
 `PlatformNotSupportedException`, as they do on .NET. A non-public constructor is
 found only for a type an annotation marks with `NonPublicConstructors` or `All`,
-and a parameterized one only for a type marked with `PublicConstructors`;
-otherwise `MissingMethodException`, as on Native AOT, which keeps none. A constructor's exception is wrapped once in
+and a parameterized one only for a type marked with `PublicConstructors` (or
+named by a `[DynamicDependency]`); otherwise `MissingMethodException`, as on Native
+AOT, which keeps none. A constructor's exception is wrapped once in
 `TargetInvocationException`. A value type's zero value, `null` for `Nullable<T>`,
 `MemberAccessException` for an abstract class, `MissingMethodException` for an
 interface, `string` or an array, and `ArgumentException` for a delegate type
@@ -406,8 +417,8 @@ constructor); and strings and arrays are not constructed from arguments.
 Any other type throws `PlatformNotSupportedException` naming it, where desktop
 .NET constructs it. This includes a type that reaches the call only through
 code the trimmer would warn about, such as an unannotated `Type` parameter, a
-method's return value, the result of `GetType()`, or `Type.GetType(string)` with
-a name known only at run time.
+method's unannotated return value, the result of `GetType()` on a type no
+annotation covers, or `Type.GetType(string)` with a name known only at run time.
 That is the contract Native AOT keeps. A Native AOT app gets no constructor for
 such a type either, and with this rule a NetWasm program fails loudly where Native
 AOT would fail later or silently. Libraries marked `IsAotCompatible` already carry

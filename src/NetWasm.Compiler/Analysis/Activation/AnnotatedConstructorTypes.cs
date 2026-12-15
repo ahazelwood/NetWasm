@@ -20,8 +20,11 @@ namespace NetWasm.Compiler.Analysis.Activation;
 // also after a generic method or type is specialized for its arguments, either arm of a conditional, a local assigned
 // on several paths, a static field's stored values, an element of an array of typeofs. A value the flow cannot name (a
 // Type parameter, an instance field or a call result) adds nothing: the annotation on its own source made that source's
-// site add the type, as the trimmer checks annotations, one method at a time. Type.GetType of a constant name names its
-// type, resolved at build time (ConstantTypeNames).
+// site add the type, as the trimmer checks annotations, one method at a time.
+// A return value annotated the same way is a site of every value the method returns. Beyond values: a generic argument
+// for a generic parameter so annotated, every allocated type deriving from or implementing a type so annotated (its
+// instances' GetType() is then answered), and the members a reachable method's [DynamicDependency] names, with
+// constant type names resolved at build time (ConstantTypeNames), as the trimmer reads each of them.
 // So the set holds only types the program hands to an annotated parameter or field, never every type it has. Each type
 // also records whether any of its sites asks for NonPublicConstructors (or All): only such a type may be constructed
 // through a non-public constructor, as only then does the trimmer keep one.
@@ -31,7 +34,7 @@ internal sealed class AnnotatedConstructorTypes(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     ITypeOperandResolver typeOperands,
-    ConstantTypeNames names)
+    AnnotationSources sources)
 {
     private const int Constructors = AnnotatedConstructorType.PublicParameterlessConstructor |
         AnnotatedConstructorType.NonPublicConstructors;
@@ -60,7 +63,7 @@ internal sealed class AnnotatedConstructorTypes(
     private ImmutableArray<AnnotatedConstructorType> Grow(ReachableProgram program)
     {
         var methods = program.Methods.Values.Concat(program.ConstructedMethods.Values).ToArray();
-        var flow = new TypeSetFlow(calls, typeOperands, _fields, names);
+        var flow = new TypeSetFlow(calls, typeOperands, _fields, sources.Names);
         // The static fields first: a store can read another field, so until no store adds a type. Only a method that
         // names a type can store one; a field written only elsewhere holds what the walk cannot name there, and a type
         // passed that way was not marked, as the trimmer reports it.
@@ -88,6 +91,7 @@ internal sealed class AnnotatedConstructorTypes(
             }
             Add(found.Types);
         }
+        Add(sources.Find(program, methods.Select(method => method.Method)));
         return [.. _types.Values.OrderBy(type => type.Type.CanonicalName, StringComparer.Ordinal)];
     }
 
@@ -109,7 +113,7 @@ internal sealed class AnnotatedConstructorTypes(
         var sites = new List<(int Offset, int Depth, int Members)>();
         foreach (var instruction in body.Instructions)
         {
-            sites.AddRange(Sites(instruction)
+            sites.AddRange(Sites(instruction, body.MethodInstance)
                 .Select(site => (instruction.Offset, site.Depth, site.Members)));
         }
         if (sites.Count == 0)
@@ -131,7 +135,7 @@ internal sealed class AnnotatedConstructorTypes(
 
     // The annotated values an instruction consumes, each as its depth from the top of the stack it reads (1 is the top),
     // with the members its annotation asks for.
-    private IEnumerable<(int Depth, int Members)> Sites(CilInstruction instruction)
+    private IEnumerable<(int Depth, int Members)> Sites(CilInstruction instruction, MethodInstanceModel? owner)
     {
         switch (instruction.Operation)
         {
@@ -151,6 +155,10 @@ internal sealed class AnnotatedConstructorTypes(
                 when annotations.Field(FieldKey(instruction.Operand)) is var stored && (stored & Constructors) != 0:
                 yield return (1, stored);
                 break;
+            case CilOperation.Return when owner is not null && owner.Signature.ReturnType != CliValueKind.Void &&
+                annotations.ReturnValue(owner.Definition.Key) is var returned && (returned & Constructors) != 0:
+                yield return (1, returned);
+                break;
         }
     }
 
@@ -160,7 +168,8 @@ internal sealed class AnnotatedConstructorTypes(
 }
 
 // A type the program passes to a constructor annotation, and the members its annotations ask for, together: whether any
-// asks for its non-public constructors, or for all its public ones.
+// asks for its non-public constructors, or for all its public ones; and the constructors a [DynamicDependency] names one
+// by one.
 internal sealed record AnnotatedConstructorType(CliTypeIdentity Type, int Members)
 {
     // PublicParameterlessConstructor (1), PublicConstructors (3, which includes it) and NonPublicConstructors (4); All
@@ -169,9 +178,12 @@ internal sealed record AnnotatedConstructorType(CliTypeIdentity Type, int Member
     public const int PublicConstructors = 2 | PublicParameterlessConstructor;
     public const int NonPublicConstructors = 4;
 
+    public ImmutableHashSet<EntityKey> Named { get; init; } = [];
+
     public bool NonPublic => (Members & NonPublicConstructors) != 0;
 
     public bool AllPublic => (Members & PublicConstructors) == PublicConstructors;
 
-    public AnnotatedConstructorType With(AnnotatedConstructorType other) => this with { Members = Members | other.Members };
+    public AnnotatedConstructorType With(AnnotatedConstructorType other) =>
+        this with { Members = Members | other.Members, Named = Named.Union(other.Named) };
 }

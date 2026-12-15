@@ -11,11 +11,55 @@ using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests;
 
-// What the compiler reads of a member's parameters for reflection over marked members: a params array and default
-// values. The inputs are written with MetadataBuilder, so a blob can be malformed in ways no compiler writes: such a blob
-// fails the build with NW1003, and is never read as some other value.
+// What the compiler reads of a member's parameters for reflection over marked members: the [DynamicallyAccessedMembers]
+// value on a parameter, field or return value, a params array and default values. The inputs are written with
+// MetadataBuilder, so a blob can be malformed in ways no compiler writes: such a blob fails the build with NW1003, and is
+// never read as some other set of members.
 public sealed class MarkedMemberMetadataReaderTests
 {
+    [Fact]
+    public void AParameterAndAFieldGiveTheirAnnotationsValue()
+    {
+        using var image = new Image();
+        var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
+
+        Assert.Equal(3, reader.Parameter(image.Method("Annotated"), 0));
+        Assert.Equal(0, reader.Parameter(image.Method("Annotated"), 1));
+        // Past the signature's last parameter there is none.
+        Assert.Equal(0, reader.Parameter(image.Method("Annotated"), 5));
+        Assert.Equal(-1, reader.Field(image.Field("Stored")));
+        Assert.Equal(0, reader.Field(image.Field("Plain")));
+        // A Param row numbered past the signature is not a parameter.
+        Assert.Equal(0, reader.Parameter(image.Method("StrayRow"), 0));
+        // The runtime's own methods (a multidimensional array's accessors) have no definition row.
+        Assert.Equal(0, reader.Parameter(new(image.Identity, 0x0A000001), 0));
+    }
+
+    // A blob that is not the prolog, one int32 and no named arguments (a library's broken lookalike) asks for nothing:
+    // read as something else it would mark the wrong members, and the build goes on.
+    [Theory]
+    [InlineData("ShortBlob")]
+    [InlineData("WrongProlog")]
+    [InlineData("NamedArgument")]
+    public void AMalformedAnnotationAsksForNothing(string method)
+    {
+        using var image = new Image();
+        var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
+
+        Assert.Equal(0, reader.Parameter(image.Method(method), 0));
+    }
+
+    // An attribute of the same name in another namespace, or on a type reference's other shape, is not the annotation.
+    [Fact]
+    public void OnlyTheAnnotationTypeCounts()
+    {
+        using var image = new Image();
+        var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
+
+        Assert.Equal(0, reader.Parameter(image.Method("Lookalike"), 0));
+        Assert.Equal(7, reader.Parameter(image.Method("Referenced"), 0));
+    }
+
     [Fact]
     public void ParametersGiveTheirDefaultsAndParamsArray()
     {
@@ -89,6 +133,31 @@ public sealed class MarkedMemberMetadataReaderTests
 
         Assert.Equal([new ParameterDefault(ParameterDefaultKind.Constant, ConstantTypeCode.Int32, 5)],
             reader.Defaults(image.Method("GenericDefault")));
+    }
+
+    // CoreLib, which defines System.Type, writes a (signature, Type) [DynamicDependency]'s type as a definition.
+    [Fact]
+    public void ADependencyOnTheLocalSystemTypeReadsItsName()
+    {
+        using var image = new Image();
+        var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
+
+        Assert.Equal([new DynamicDependency("x", 0, "A.B", null)],
+            reader.DynamicDependencies(image.Method("DependencyLocalType")));
+    }
+
+    // A wrong prolog, or a constructor whose second parameter is a type other than System.Type (another definition of
+    // the System namespace or one of another namespace), is none of the attribute's shapes, and names nothing.
+    [Theory]
+    [InlineData("DependencyWrongProlog")]
+    [InlineData("DependencyOnObject")]
+    [InlineData("DependencyOtherNamespace")]
+    public void AMalformedDependencyNamesNothing(string method)
+    {
+        using var image = new Image();
+        var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
+
+        Assert.Empty(reader.DynamicDependencies(image.Method(method)));
     }
 
     [Fact]

@@ -127,6 +127,8 @@ NetWasm.Compiler.Tests.AnalyzedSitePlannerTests
 NetWasm.Compiler.Tests.AngleConversionCompilationTests
 NetWasm.Compiler.Tests.AnnotatedActivationCompilationTests
 NetWasm.Compiler.Tests.AnnotatedActivationApisTests
+NetWasm.Compiler.Tests.AnnotationSourceReaderTests
+NetWasm.Compiler.Tests.AnnotationSourcesCompilationTests
 NetWasm.Compiler.Tests.MarkedConstructorBindingCompilationTests
 NetWasm.Compiler.Tests.MarkedMemberMetadataReaderTests
 NetWasm.Compiler.Tests.TypeSetValueTests
