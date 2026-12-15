@@ -437,6 +437,40 @@ public sealed class ManagedAssemblyContractTests
         Assert.Equal(nonNullable, Assert.Single(parsed.Methods.Values).JSExport!.NonNullableResult);
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    [InlineData(4, true)]
+    [InlineData(5, false)]
+    [InlineData(6, true)]
+    [InlineData(7, false)]
+    public void ParseReadsConstructorAnnotationsOnlyFromWellFormedPayloads(int shape, bool annotated)
+    {
+        // Shapes: a wrong prolog, the prolog alone, an empty string where the enum belongs (a lookalike attribute),
+        // PublicParameterlessConstructor, NonPublicConstructors, PublicMethods, All, and a parameter with no
+        // attribute. Only a readable value asking for constructors marks the method; a short payload is not an error.
+        var fixture = new ImageFixture();
+        var parameter = fixture.Metadata.AddParameter(ParameterAttributes.None, fixture.String("type"), 1);
+        var payload = new BlobBuilder();
+        payload.WriteUInt16(shape == 0 ? (ushort)0 : (ushort)1);
+        switch (shape)
+        {
+            case 0 or 3: payload.WriteInt32(1); break;
+            case 2: payload.WriteSerializedString(""); break;
+            case 4: payload.WriteInt32(4); break;
+            case 5: payload.WriteInt32(8); break;
+            case 6: payload.WriteInt32(-1); break;
+        }
+        if (shape != 7)
+            fixture.RawAttribute(parameter, "System.Diagnostics.CodeAnalysis", "DynamicallyAccessedMembersAttribute", payload);
+
+        using var parsed = Parse(fixture.Image());
+
+        Assert.Equal(annotated, Assert.Single(parsed.Methods.Values).HasAnnotatedParameters);
+    }
+
     private static MethodBuilder Method(TypeBuilder owner, string name, MethodAttributes attributes, Type returns, Type[] parameters)
     {
         var method = owner.DefineMethod(name, attributes, returns, parameters);

@@ -704,7 +704,7 @@ public sealed class ManagedAssembly : IDisposable
     // Whether a parameter carries .NET's trimming annotation, [DynamicallyAccessedMembers], asking for constructors
     // (PublicParameterlessConstructor 1, PublicConstructors 3, NonPublicConstructors 4, All -1), wherever the
     // attribute is defined (a .NET Standard library may carry its own internal copy). Its blob is the prolog, then the
-    // enum's 32-bit value.
+    // enum's 32-bit value; a lookalike whose blob is shorter or carries another prolog asks for nothing.
     private bool HasAnnotatedParameters(MethodDefinition method)
     {
         foreach (var parameter in method.GetParameters())
@@ -718,8 +718,7 @@ public sealed class ManagedAssembly : IDisposable
                     continue;
                 }
                 var value = Reader.GetBlobReader(attribute.Value);
-                value.ReadUInt16();
-                if ((value.ReadInt32() & (1 | 4)) != 0)
+                if (value.Length >= 6 && value.ReadUInt16() == 1 && (value.ReadInt32() & (1 | 4)) != 0)
                 {
                     return true;
                 }
