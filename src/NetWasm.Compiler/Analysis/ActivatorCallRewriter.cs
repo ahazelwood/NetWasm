@@ -19,6 +19,8 @@ namespace NetWasm.Compiler.Analysis;
 // constructed; a non-public parameterless constructor is reported as such; string, arrays,
 // interfaces, abstract classes and classes without a parameterless constructor leave the managed
 // body to throw what .NET throws for them. A delegate to CreateInstance<T> runs the same body.
+// CreateNonPublicDefaultInstance<T>() constructs through a non-public parameterless constructor, for
+// Activator.CreateInstance(Type, nonPublic: true); for any other T it keeps its throwing body.
 internal sealed class ActivatorCallRewriter(
     ITypeDefinitionResolver typeDefinitions,
     IMethodRepository methods,
@@ -37,7 +39,8 @@ internal sealed class ActivatorCallRewriter(
                 symbols.Format(activator.Value.Definition.DeclaringType) !=
                     "System.Activator" ||
                 activator.Value.Definition.Name is not
-                    ("HasDefaultConstructor" or "HasNonPublicDefaultConstructor" or "CreateDefaultInstance"))
+                    ("HasDefaultConstructor" or "HasNonPublicDefaultConstructor" or "CreateDefaultInstance" or
+                    "CreateNonPublicDefaultInstance"))
             {
                 continue;
             }
@@ -51,13 +54,11 @@ internal sealed class ActivatorCallRewriter(
                 case ("HasNonPublicDefaultConstructor", _):
                     instructions[index] = Constant(call, kind is Construction.NonPublicConstructor);
                     break;
-                case (_, Construction.ZeroValue):
-                    instructions[index] = call with
-                    {
-                        Operation = CilOperation.DefaultValue,
-                        Operand = new CilOperand.TypeIdentity(createdType),
-                    };
-                    break;
+                case ("CreateNonPublicDefaultInstance", not Construction.NonPublicConstructor):
+                    // Activator.CreateInstance(Type, nonPublic: true) asks for this only for a T whose parameterless
+                    // constructor is non-public; any other T keeps the managed body.
+                    continue;
+                case ("CreateNonPublicDefaultInstance", _):
                 case (_, Construction.Constructor):
                     instructions[index] = call with
                     {
@@ -67,6 +68,13 @@ internal sealed class ActivatorCallRewriter(
                             createdType.Shape == CliTypeShape.GenericInstantiation
                                 ? createdType.TypeArguments
                                 : [])),
+                    };
+                    break;
+                case (_, Construction.ZeroValue):
+                    instructions[index] = call with
+                    {
+                        Operation = CilOperation.DefaultValue,
+                        Operand = new CilOperand.TypeIdentity(createdType),
                     };
                     break;
                 default:
@@ -102,7 +110,7 @@ internal sealed class ActivatorCallRewriter(
             null when createdType.IsValueType => (Construction.ZeroValue, null),
             null => (Construction.None, null),
             { IsPublic: true } => (Construction.Constructor, constructor),
-            _ => (Construction.NonPublicConstructor, null),
+            _ => (Construction.NonPublicConstructor, constructor),
         };
     }
 

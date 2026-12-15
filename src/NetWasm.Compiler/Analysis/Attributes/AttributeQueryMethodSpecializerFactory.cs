@@ -156,7 +156,33 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                         type.FullName == "System.Reflection.ParameterInfo") is { } parameterInfo
                         ? typeIdentities.GetTypeIdentity(parameterInfo.Key)
                         : null, assemblyQueries),
-                new UnplannedAttributeQueryDescriber(symbols), assemblyFacts));
+                new UnplannedAttributeQueryDescriber(symbols), assemblyFacts),
+            AnnotatedActivations());
+
+        // Activator.CreateInstance(Type) over the types the program passes to [DynamicallyAccessedMembers] constructor
+        // annotations. A core library without Activator has none; one with it ships with the compiler, so the
+        // placeholder, the construction and the failure it calls are contract members.
+        Constants.IReachableProgramReducer AnnotatedActivations()
+        {
+            if (metadata.Types.SingleOrDefault(type => type.Key.Assembly == attributeType.Key.Assembly &&
+                    type.FullName == "System.Activator") is not { } activator)
+            {
+                return EmptyProgramReducer.Instance;
+            }
+            var members = activator.Methods.Select(methodRepository.GetMethod).ToArray();
+            var placeholder = members.ContractMember(method => method.Name == "CreateAnnotatedInstance" &&
+                method.GenericArity == 0, "System.Activator", "CreateAnnotatedInstance", "non-generic method");
+            var construction = members.ContractMember(method => method.Name == "CreateAnnotatedInstance" &&
+                method.GenericArity == 1, "System.Activator", "CreateAnnotatedInstance", "generic method");
+            var notAnnotated = members.ContractMember(method => method.Name == "NotAnnotated", "System.Activator",
+                "NotAnnotated");
+            var instance = Instance(placeholder);
+            return new Activation.AnnotatedActivationReducer(calls, placeholder.Key, construction, Instance(notAnnotated),
+                instance.Signature.ParameterSignatureTypes,
+                new Activation.AnnotatedConstructorTypes(calls, new DynamicallyAccessedMembersReaderFactory().Create(metadata),
+                    graphs, stacks, provenance),
+                methodInstances, bodies);
+        }
 
         // Queries on an assembly known only at run time compare it with the Assembly objects the program reaches, as it
         // reaches them: Type.Assembly, Assembly.GetEntryAssembly() and RuntimeAssembly.Find. A core library without

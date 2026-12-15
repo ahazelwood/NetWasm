@@ -212,6 +212,9 @@ internal sealed class WholeProgramAnalyzerFactory(
         // Correctness too: Type.GetMethod, GetProperty and GetField with a constant name (and flags and parameter types)
         // answer on typeof(X), with descriptors that reach X's member.
         growing.Add(RuntimeTypeMethodLookups());
+        // Correctness too: Activator.CreateInstance(Type) answers from the types the program passes to constructor
+        // annotations, which the same rewrites change, and its cases construct objects the first build never saw.
+        growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(parts.AnnotatedActivations, receiverFlowRestart));
         // Correctness too: a lowered method's await of a virtual or interface call asks the override that runs to take
         // the call directly, and every override it reaches that is not lowered declines the request as it starts.
         growing.Add(new RuntimeAsync.VirtualDirectCallProgramReducer(typeFinder, methodRepository, delegateTypeRecognizer,

@@ -23,8 +23,57 @@ namespace System
             params object?[]? args)
         {
             ArgumentNullException.ThrowIfNull(type);
+            // As on .NET, no arguments bind the public parameterless constructor.
+            if (args is null || args.Length == 0)
+            {
+                return CreateAnnotatedInstance(type, nonPublic: false);
+            }
             throw new PlatformNotSupportedException("Activator.CreateInstance with a runtime Type and constructor arguments is not available on this NetWasm platform.");
         }
+
+        public static object? CreateInstance(
+            [Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type) =>
+            CreateInstance(type, nonPublic: false);
+
+        public static object? CreateInstance(
+            [Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors)] Type type,
+            bool nonPublic)
+        {
+            ArgumentNullException.ThrowIfNull(type);
+            return CreateAnnotatedInstance(type, nonPublic);
+        }
+
+        // NetWasm: a program creates no types at run time and keeps no constructor it does not name, so a Type known
+        // only at run time is constructed by the types the program passes where .NET's trimming annotations ask for
+        // constructors: a parameter, or a field, marked [DynamicallyAccessedMembers] with PublicParameterlessConstructor,
+        // PublicConstructors, NonPublicConstructors or All, given a typeof(T) (Activator.CreateInstance's own parameter
+        // is one). The compiler replaces this call with a comparison of the Type with each of those types, each calling
+        // CreateAnnotatedInstance<T> for its type; any other Type reaches NotAnnotated (AnnotatedActivationReducer).
+        // Keeps a returning path, or the compiler would take the call to return nothing.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static object? CreateAnnotatedInstance(Type type, bool nonPublic) =>
+            type is null ? null : throw NotAnnotated(type);
+
+        // One annotated type's construction, as .NET's for that type: CreateInstance<T>() when public, and a
+        // non-public parameterless constructor too when nonPublic asks for one.
+        private static object? CreateAnnotatedInstance<T>(bool nonPublic)
+        {
+            if (nonPublic && !HasDefaultConstructor<T>() && HasNonPublicDefaultConstructor<T>())
+            {
+                try
+                {
+                    return CreateNonPublicDefaultInstance<T>();
+                }
+                catch (Exception exception)
+                {
+                    throw new Reflection.TargetInvocationException(exception);
+                }
+            }
+            return CreateInstance<T>();
+        }
+
+        private static PlatformNotSupportedException NotAnnotated(Type type) => new(
+            $"Activator.CreateInstance cannot construct {type}: NetWasm constructs a Type known only at run time when the program passes that type to a [DynamicallyAccessedMembers] parameter or field that asks for its constructors.");
 
         // As upstream's ActivatorCache and CreateInstanceOfT: a value type, or a concrete class with
         // a public parameterless constructor, is constructed, and the constructor's exception is
@@ -73,6 +122,9 @@ namespace System
             throw new PlatformNotSupportedException("Constructor eligibility requires compiler specialization.");
 
         private static T CreateDefaultInstance<T>() =>
+            throw new PlatformNotSupportedException("Construction requires compiler specialization.");
+
+        private static T CreateNonPublicDefaultInstance<T>() =>
             throw new PlatformNotSupportedException("Construction requires compiler specialization.");
     }
 

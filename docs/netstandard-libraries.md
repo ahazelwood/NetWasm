@@ -30,7 +30,10 @@ it, keeps working. The families a library meets most often:
   at run time, and `Type.GetType(string)`. Attribute queries the compiler can bound, a `GetMethod`, `GetProperty` or
   `GetField` on a `typeof(T)` receiver whose name (and flags, parameter types or return type) are constants, and type
   names read from a `Type` value, are supported; the same lookups on a `Type` from `obj.GetType()`, an argument or a
-  field throw. See the [support status](support-status.md). Newtonsoft.Json is the common case: it
+  field throw. See the [support status](support-status.md). `Activator.CreateInstance(Type)` works for the types the
+  program passes to a `[DynamicallyAccessedMembers]` constructor annotation, as in a Native AOT app
+  ([creating instances by type](support-status.md#creating-instances-by-type)); a library that creates objects from a
+  `Type` it is given works when that parameter carries the annotation. Newtonsoft.Json is the common case: it
   builds, but it finds an object's properties and constructors at run time, and its `JsonWriter` reads
   `JsonToken`'s fields the same way when first used, so serializing objects and writing any JSON throw. Use
   System.Text.Json with source generation instead.
@@ -68,6 +71,10 @@ Each of these keeps a library working on NetWasm and costs nothing elsewhere.
 - **Reference optional companions instead of finding them by name.** Rather than `Type.GetType("Vendor.Init, Vendor")`
   and invoking a method on the result, take a direct reference, ask the application to call the companion's
   initializer, or, on .NET 5 and later targets, register from a `[ModuleInitializer]` in the companion.
+- **Annotate the `Type` you construct.** A factory that calls `Activator.CreateInstance(type)` works on NetWasm when
+  `type` is a parameter or field marked `[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]`
+  (or `PublicConstructors`) and callers pass `typeof(...)`, or a generic `T` annotated the same way. This is the
+  annotation a Native AOT build already asks for, with warning IL2067/IL2072 where it is missing.
 - **Activate services without constructor discovery.** Microsoft.Extensions.DependencyInjection finds constructors by
   reflection for type registrations such as `AddSingleton<IService, Service>()`. A registration through a factory,
   `AddSingleton<IService>(provider => new Service(provider.GetRequiredService<IOther>()))`, needs no discovery.

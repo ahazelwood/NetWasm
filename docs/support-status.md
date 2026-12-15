@@ -351,6 +351,58 @@ a lookup names. The answer describes the member (its name, type, declaring type
 and parameters); `MethodInfo.Invoke`, `PropertyInfo.GetValue` and `SetValue` on
 it still throw `PlatformNotSupportedException`.
 
+### Creating instances by type
+
+`Activator.CreateInstance(Type)`, `CreateInstance(Type, bool nonPublic)` and
+`CreateInstance(Type, args)` with no arguments construct the types the program
+passes where .NET's trimming annotations ask for constructors: a parameter or a
+field marked `[DynamicallyAccessedMembers]` with
+`PublicParameterlessConstructor`, `PublicConstructors`,
+`NonPublicConstructors` or `All`, given a `typeof`. `CreateInstance`'s own
+parameter is one, so `Activator.CreateInstance(typeof(Widget))` works, and so does
+a library's annotated factory:
+
+```csharp
+public static object Create(
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type) =>
+    Activator.CreateInstance(type)!;
+
+Create(typeof(Widget));              // constructs a Widget
+Create<Gadget>();                    // a generic T annotated the same way: typeof(T) is the type
+```
+
+The type can reach the call any way, through fields, collections or other
+methods: what counts is that the program handed it to an annotated parameter or
+field somewhere. Construction is .NET's: a public parameterless constructor (a
+non-public one too with `nonPublic: true`), a value type's zero value, `null` for
+`Nullable<T>`, `MissingMethodException` for an abstract class, an interface,
+`string`, an array or a class without a usable constructor, `ArgumentException`
+for a delegate type, and a constructor's exception wrapped in
+`TargetInvocationException`.
+
+Any other type throws `PlatformNotSupportedException` naming it, where desktop
+.NET constructs it. This includes a type that reaches the call only through
+code the trimmer would warn about, such as an unannotated `Type` parameter, the
+result of `GetType()` or `Type.GetType(string)`, or a choice between two `typeof`s.
+That is the contract Native AOT keeps. A Native AOT app gets no constructor for
+such a type either, and with this rule a NetWasm program fails loudly where Native
+AOT would fail later or silently. Libraries marked `IsAotCompatible` already carry
+these annotations, so their activation works unchanged.
+
+The cost follows the annotated types only. A program that never calls
+`CreateInstance(Type)` carries nothing for it. One that does carries a reference
+comparison and a construction for each type it passes to a constructor
+annotation, and nothing for its other classes. Constructor arguments
+(`CreateInstance(typeof(T), 1, "a")`) still need run-time constructor binding and
+throw `PlatformNotSupportedException`.
+
+This opens up code that creates objects from a `Type` it is given:
+- plug-in and handler registries filled with `typeof(...)`;
+- command, page and view-model factories keyed by type, as UI frameworks and
+  routers use them;
+- serializers' and configuration binders' "new up the declared type" step;
+- `Activator`-based factories in libraries built for Native AOT.
+
 ## Complete / supported package profiles
 
 ### `System.IO.Hashing` and `System.Formats.Cbor`
