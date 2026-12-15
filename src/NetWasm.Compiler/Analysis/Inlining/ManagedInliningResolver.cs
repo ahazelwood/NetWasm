@@ -166,8 +166,10 @@ internal sealed class ManagedInliningResolver(
     private ManagedInliningPlan? Resolve(ManagedInliningRequest request, MethodInstanceModel method, bool forwarded)
     {
         // A method that needs the JavaScript host the program lacks stays a call, so NW1023 names it at every level.
+        // A method with an annotated parameter stays a call too: the types passed to it are read at the call.
         if (!method.Definition.HasManagedBody ||
             method.Definition.IsNoInlining ||
+            method.Definition.HasAnnotatedParameters ||
             ReachabilityMarkers.ScansTypeTable(method) ||
             method.Definition.RequiresJavaScriptHost ||
             _handledCalls.Handles(method) ||

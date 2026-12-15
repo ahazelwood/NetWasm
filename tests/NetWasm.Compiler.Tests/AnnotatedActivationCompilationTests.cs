@@ -212,6 +212,11 @@ public sealed class AnnotatedActivationCompilationTests
                     case 28:
                         return Expect<PlatformNotSupportedException>(() =>
                             Activator.CreateInstance(new Unmarked().GetType())) + (Unmarked.Made == 1 ? 0 : 1);
+                    // A pointer type and an open generic type have no constructor: NetWasm marks neither, so both throw
+                    // PlatformNotSupportedException; desktop throws NotSupportedException and ArgumentException.
+                    case 29:
+                        return Expect<PlatformNotSupportedException>(() => Factory.Make(typeof(int*))) +
+                            Expect<PlatformNotSupportedException>(() => Factory.Make(typeof(Box<>)));
                     default:
                         return 99;
                 }
@@ -246,7 +251,7 @@ public sealed class AnnotatedActivationCompilationTests
         }
         """;
 
-    private const int LastCase = 28;
+    private const int LastCase = 29;
 
     public static TheoryData<WasmTarget, FinalWasmOptimization, int> Cases()
     {
@@ -351,7 +356,7 @@ public sealed class AnnotatedActivationCompilationTests
             if (s_compiled.TryGetValue((target, optimization), out var cached)) return cached;
             var assets = TestAssets.Create();
             s_assets.Add(assets);
-            var assembly = assets.CompileSource($"AnnotatedActivation{target}{optimization}", Source);
+            var assembly = assets.CompileUnsafeSource($"AnnotatedActivation{target}{optimization}", Source);
             var result = NetWasmCompiler.Compile(new CompilerOptions(
                 assembly, [assets.CoreLib], "Activation.EntryPoint", "Run", [], Target: target, Optimization: optimization));
             cached = (result.ApplicationModule, result.StaticDataEnd, assets.Directory);

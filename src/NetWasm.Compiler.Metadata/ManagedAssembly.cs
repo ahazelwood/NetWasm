@@ -418,6 +418,7 @@ public sealed class ManagedAssembly : IDisposable
                         PreservesBaseOverrides = HasPreserveBaseOverridesAttribute(method),
                         IsAggressiveInlining = (method.ImplAttributes & MethodImplAttributes.AggressiveInlining) != 0,
                         IsNoInlining = (method.ImplAttributes & MethodImplAttributes.NoInlining) != 0,
+                        HasAnnotatedParameters = HasAnnotatedParameters(method),
                         IsSynchronized = (method.ImplAttributes & MethodImplAttributes.Synchronized) != 0,
                         IsStackTraceHidden = stackTraceHidden,
                         // The JIT honors the attribute only in the core library, whose internal type it is.
@@ -699,6 +700,33 @@ public sealed class ManagedAssembly : IDisposable
             .Select(handle => Reader.GetCustomAttribute(handle))
             .Any(attribute => GetAttributeTypeName(attribute.Constructor) ==
                 "System.Runtime.InteropServices.JavaScript.JavaScriptHostOnlyAttribute");
+
+    // Whether a parameter carries .NET's trimming annotation, [DynamicallyAccessedMembers], asking for constructors
+    // (PublicParameterlessConstructor 1, PublicConstructors 3, NonPublicConstructors 4, All -1), wherever the
+    // attribute is defined (a .NET Standard library may carry its own internal copy). Its blob is the prolog, then the
+    // enum's 32-bit value.
+    private bool HasAnnotatedParameters(MethodDefinition method)
+    {
+        foreach (var parameter in method.GetParameters())
+        {
+            foreach (var handle in Reader.GetParameter(parameter).GetCustomAttributes())
+            {
+                var attribute = Reader.GetCustomAttribute(handle);
+                if (GetAttributeTypeName(attribute.Constructor) !=
+                    "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute")
+                {
+                    continue;
+                }
+                var value = Reader.GetBlobReader(attribute.Value);
+                value.ReadUInt16();
+                if ((value.ReadInt32() & (1 | 4)) != 0)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 
     private bool HasPreserveBaseOverridesAttribute(MethodDefinition method) =>
         method.GetCustomAttributes()

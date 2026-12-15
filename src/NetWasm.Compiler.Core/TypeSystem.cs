@@ -826,6 +826,10 @@ public sealed record MethodDefinitionModel(
     public bool PreservesBaseOverrides { get; init; }
     public bool IsAggressiveInlining { get; init; }
     public bool IsNoInlining { get; init; }
+    // A parameter carries [DynamicallyAccessedMembers] asking for constructors: the types the program passes there are
+    // the ones Activator.CreateInstance(Type) constructs (Analysis/Activation), so a call to the method stays a call,
+    // where those types are read.
+    public bool HasAnnotatedParameters { get; init; }
     // MethodImplOptions.Synchronized: the method holds its object's monitor (its type's, when static) while it runs.
     public bool IsSynchronized { get; init; }
     // StackTraceHiddenAttribute on the method or its declaring type.
@@ -994,6 +998,7 @@ public sealed record MethodInstanceModel(
             Definition.IsAbstract == other.Definition.IsAbstract &
             Definition.IsAggressiveInlining == other.Definition.IsAggressiveInlining &
             Definition.IsNoInlining == other.Definition.IsNoInlining &
+            Definition.HasAnnotatedParameters == other.Definition.HasAnnotatedParameters &
             Definition.IsSynchronized == other.Definition.IsSynchronized &
             Definition.IsStackTraceHidden == other.Definition.IsStackTraceHidden &
             Definition.IsPrivate == other.Definition.IsPrivate &
