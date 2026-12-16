@@ -221,6 +221,10 @@ internal static class RuntimeMemberFlags
     internal const int GenericMethodDefinition = 1 << 5;
     internal const int ContainsGenericParameters = 1 << 6;
     internal const int ExpressionExecutable = 1 << 7;
+    // A closed generic method lists its type arguments' type ids after its parameter types' (GenericArity of them).
+    internal const int MethodArgumentsListed = 1 << 8;
+    // Bits 16-23: a generic method's number of type parameters (MemberDescriptorDataBuilder documents the layout).
+    internal const int GenericArityShift = 16;
 }
 
 internal sealed class RuntimeMethodInfo : MethodInfo
@@ -270,16 +274,21 @@ internal sealed class RuntimeMethodInfo : MethodInfo
     internal override bool IsExpressionExecutable =>
         (Flags & RuntimeMemberFlags.ExpressionExecutable) != 0;
 
-    // A closed generic method's type arguments: the compiler lists their type ids after the parameter types', with their
-    // count in the flags' high bits (MemberDescriptorDataBuilder.MethodArgumentCountShift). A method definition's own
-    // generic parameters are not deployed.
-    public override unsafe Type[] GetGenericArguments()
+    // A method's type arguments. First a closed generic method's descriptor: the compiler lists their type ids after the
+    // parameter types' when RuntimeMemberFlags.MethodArgumentsListed is set, GenericArity of them.
+    // Then MadeArguments, for a method instantiated at run time. A method that is not generic has none (Array.Empty, not
+    // Type.EmptyTypes, whose static constructor would allocate Reflection.Missing); a method definition's own generic
+    // parameters are not deployed.
+    public override Type[] GetGenericArguments() =>
+        DescriptorArguments() ?? MadeArguments(this) ?? (IsGenericMethod ? base.GetGenericArguments() : Array.Empty<Type>());
+
+    private unsafe Type[]? DescriptorArguments()
     {
-        var count = (Flags >> MethodArgumentCountShift) & 0xFF;
-        if (count == 0)
+        if ((Flags & RuntimeMemberFlags.MethodArgumentsListed) == 0)
         {
-            return IsGenericMethod ? base.GetGenericArguments() : Type.EmptyTypes;
+            return null;
         }
+        var count = GenericArity;
         var ids = (int*)ParameterTypeIds + ParameterCount;
         var arguments = new Type[count];
         for (var index = 0; index < count; index++)
@@ -289,7 +298,12 @@ internal sealed class RuntimeMethodInfo : MethodInfo
         return arguments;
     }
 
-    private const int MethodArgumentCountShift = 16;
+    // A generic method's number of type parameters, for definitions and instances alike.
+    internal int GenericArity => (Flags >> RuntimeMemberFlags.GenericArityShift) & 0xFF;
+
+    // Hook: the type arguments of a generic method instantiated at run time (MakeGenericMethod), which no descriptor
+    // lists. Phase C fills it in; until then there are none.
+    private static Type[]? MadeArguments(RuntimeMethodInfo method) => null;
 
     // RuntimeMethodInfo.ToString: "Int32 Add(Int32, System.String)", and a closed generic method's type arguments by
     // name: "Int32 Echo[Int32](Int32)".
@@ -298,11 +312,10 @@ internal sealed class RuntimeMethodInfo : MethodInfo
 
     private string Instantiation()
     {
-        if (((Flags >> MethodArgumentCountShift) & 0xFF) == 0)
+        if ((DescriptorArguments() ?? MadeArguments(this)) is not { } arguments)
         {
             return "";
         }
-        var arguments = GetGenericArguments();
         var names = new string[arguments.Length];
         for (var index = 0; index < arguments.Length; index++)
         {

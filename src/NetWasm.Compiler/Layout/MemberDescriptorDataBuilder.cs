@@ -11,6 +11,15 @@ using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Layout;
 
+// A member descriptor's Flags (RuntimeMemberFlags in CoreLib reads the same bits):
+//   bits 0-7   Static, Public, InitOnly, Literal, GenericMethod, GenericMethodDefinition, ContainsGenericParameters,
+//              ExpressionExecutable
+//   bit 8      MethodArgumentsListed: a closed generic method instance; its type arguments' type ids follow its parameter
+//              types' (GenericArity of them)
+//   bits 9-15  free
+//   bits 16-23 GenericArity: a generic method's number of type parameters, for definitions and instances alike; 0
+//              otherwise (GenericArityShift)
+//   bits 24-31 free
 [Flags]
 internal enum RuntimeMemberDescriptorFlags
 {
@@ -23,6 +32,7 @@ internal enum RuntimeMemberDescriptorFlags
     GenericMethodDefinition = 1 << 5,
     ContainsGenericParameters = 1 << 6,
     ExpressionExecutable = 1 << 7,
+    MethodArgumentsListed = 1 << 8,
 }
 
 internal sealed class MemberDescriptorDataBuilder : IMemberDescriptorDataBuilder
@@ -326,7 +336,7 @@ internal sealed class MemberDescriptorDataBuilder : IMemberDescriptorDataBuilder
                 flags |= RuntimeMemberDescriptorFlags.GenericMethodDefinition;
             }
         }
-        flags |= (RuntimeMemberDescriptorFlags)(MethodArguments(method).Length << MethodArgumentCountShift);
+        flags |= GenericFlags(method);
         if (method.DeclaringType.ContainsGenericParameters ||
             method.Signature.ReturnSignatureType.ContainsGenericParameters ||
             method.Signature.ParameterSignatureTypes.Any(type =>
@@ -341,13 +351,18 @@ internal sealed class MemberDescriptorDataBuilder : IMemberDescriptorDataBuilder
         return flags;
     }
 
-    // A closed generic method's type arguments, which its descriptor lists after its parameter types, their count in the
-    // flags' high bits (MethodArgumentCountShift), so GetGenericArguments answers and every other descriptor keeps its
-    // size. An open instantiation lists none.
+    // A closed generic method's type arguments, which its descriptor lists after its parameter types, so
+    // GetGenericArguments answers and every other descriptor keeps its size. An open instantiation lists none.
     internal static ImmutableArray<CliTypeIdentity> MethodArguments(MethodInstanceModel method) =>
         method.MethodArguments.Any(argument => argument.ContainsGenericParameters) ? [] : method.MethodArguments;
 
-    internal const int MethodArgumentCountShift = 16;
+    // The generic bits of the Flags layout above: the arity of every generic method, and MethodArgumentsListed when the
+    // descriptor lists its type arguments.
+    internal static RuntimeMemberDescriptorFlags GenericFlags(MethodInstanceModel method) =>
+        (RuntimeMemberDescriptorFlags)((method.Definition.GenericArity & 0xFF) << GenericArityShift) |
+        (MethodArguments(method).IsEmpty ? RuntimeMemberDescriptorFlags.None : RuntimeMemberDescriptorFlags.MethodArgumentsListed);
+
+    internal const int GenericArityShift = 16;
 
     private int ReserveParameterTypes(
         ImmutableArray<CliTypeIdentity> parameters,

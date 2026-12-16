@@ -65,6 +65,26 @@ public sealed class MemberDescriptorDataBuilderTests
     }
 
     [Fact]
+    public void GenericFlagsCarryTheArityAndMarkOnlyListedArguments()
+    {
+        var int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
+        var declaring = CliTypeIdentity.Named(Assembly, "Fixtures", "Owner", false);
+        var generic = new MethodDefinitionModel(Key(0x06000009), DeclaringTypeKey, "Pair", true,
+            MethodSignatureModel.Create(int32, int32), RelativeVirtualAddress: 1) { GenericArity = 2 };
+        var plain = generic with { Name = "Plain", GenericArity = 0 };
+        RuntimeMemberDescriptorFlags Flags(MethodDefinitionModel definition, params CliTypeIdentity[] arguments) =>
+            MemberDescriptorDataBuilder.GenericFlags(new(definition, declaring, [.. arguments], definition.Signature));
+        var arity2 = (RuntimeMemberDescriptorFlags)(2 << MemberDescriptorDataBuilder.GenericArityShift);
+
+        Assert.Equal(arity2, Flags(generic));
+        Assert.Equal(arity2, Flags(generic, int32, CliTypeIdentity.GenericParameter(method: true, 1)));
+        Assert.Equal(arity2 | RuntimeMemberDescriptorFlags.MethodArgumentsListed, Flags(generic, int32, int32));
+        Assert.Equal(RuntimeMemberDescriptorFlags.None, Flags(plain));
+        Assert.Equal(1 << 8, (int)RuntimeMemberDescriptorFlags.MethodArgumentsListed);
+        Assert.Equal(16, MemberDescriptorDataBuilder.GenericArityShift);
+    }
+
+    [Fact]
     public void EmptyPlanEmitsNoData()
     {
         var state = new ManagedStaticDataBuildState();
@@ -266,7 +286,8 @@ public sealed class MemberDescriptorDataBuilderTests
             (int)(RuntimeMemberDescriptorFlags.Static |
                   RuntimeMemberDescriptorFlags.GenericMethod |
                   RuntimeMemberDescriptorFlags.GenericMethodDefinition |
-                  RuntimeMemberDescriptorFlags.ContainsGenericParameters),
+                  RuntimeMemberDescriptorFlags.ContainsGenericParameters) |
+            1 << MemberDescriptorDataBuilder.GenericArityShift,
             ReadField(
                 state,
                 state.MethodDescriptors[method.CanonicalName],

@@ -978,8 +978,10 @@ public sealed class DispatchProxyCompilationTests
         {
             (WasmTarget.Wasm32, FinalWasmOptimization.O0),
             (WasmTarget.Wasm64, FinalWasmOptimization.O0),
-            (WasmTarget.Wasm32, FinalWasmOptimization.Oz),
+            (WasmTarget.Wasm32, FinalWasmOptimization.O1),
             (WasmTarget.Wasm32, FinalWasmOptimization.O3),
+            (WasmTarget.Wasm32, FinalWasmOptimization.Os),
+            (WasmTarget.Wasm32, FinalWasmOptimization.Oz),
         })
         {
             for (var input = 0; input < Groups.Length; input++)
@@ -1015,6 +1017,9 @@ public sealed class DispatchProxyCompilationTests
         {
             (WasmTarget.Wasm32, FinalWasmOptimization.O0),
             (WasmTarget.Wasm64, FinalWasmOptimization.O0),
+            (WasmTarget.Wasm32, FinalWasmOptimization.O1),
+            (WasmTarget.Wasm32, FinalWasmOptimization.O3),
+            (WasmTarget.Wasm32, FinalWasmOptimization.Os),
             (WasmTarget.Wasm32, FinalWasmOptimization.Oz),
         })
         {
@@ -1057,11 +1062,62 @@ public sealed class DispatchProxyCompilationTests
         Assert.NotEmpty(module);
     }
 
+    // A MethodInfo from a typeof lookup, cast and read beside a DispatchProxy subclass that calls its own Invoke: the
+    // program compiles and answers at every level, as on .NET (the harness's breakdown bench, which stopped the compile
+    // with NW1011).
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Os)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AMethodInfoFromATypeofLookupCompilesBesideAProxyType(FinalWasmOptimization optimization)
+    {
+        const string source = """
+            using System;
+            using System.Reflection;
+            using System.Runtime.CompilerServices;
+            namespace Lookup;
+            public interface IAdder { int Add(int x); }
+            public class AdderProxy : DispatchProxy
+            {
+                protected override object Invoke(MethodInfo targetMethod, object[] args) => (int)args[0] + 1;
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public object CallInvoke(MethodInfo targetMethod, object[] args) => Invoke(targetMethod, args);
+            }
+            public static class EntryPoint
+            {
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static object Hide(object value) => value;
+                private static readonly object s_method = Hide(typeof(IAdder).GetMethod("Add"));
+                private static readonly AdderProxy s_direct = new();
+
+                public static int Run(int input)
+                {
+                    var method = (MethodInfo)s_method;
+                    return method.IsStatic ? 1 : (int)s_direct.CallInvoke(method, [input]);
+                }
+            }
+            """;
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource($"ProxyLookup{optimization}", source);
+        var options = CreateReactorOptions(assets, assembly, "Lookup.EntryPoint", "Run", WasmTarget.Wasm32);
+        var result = NetWasmCompiler.Compile(options with
+        {
+            ReferencePaths = [.. TestAssets.WithFrameworkReferences(assembly, options.ReferencePaths)],
+            Optimization = optimization,
+        });
+
+        Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 41, WasmTarget.Wasm32,
+            result.StaticDataEnd));
+    }
+
     [Fact]
     public void EachPairCostsItsClassAndEachMethodItsImplementation()
     {
         var perPair = CostPer(pairs => Sized(pairs, 1, create: true, unused: false), 1, 9);
         var perMethod = CostPer(methods => Sized(1, methods, create: true, unused: false), 1, 9);
+        TestContext.Current.TestOutputHelper?.WriteLine($"per pair {perPair}, per method {perMethod}");
         Assert.InRange(perPair.WithoutCustomSections, 1, PerPairBound);
         Assert.InRange(perMethod.WithoutCustomSections, 1, PerMethodBound);
     }
