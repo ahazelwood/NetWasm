@@ -47,6 +47,23 @@ public sealed class MemberDescriptorDataBuilderTests
     private static readonly EntityKey RuntimePropertyGetterFieldKey = Key(0x04000018);
     private static readonly EntityKey RuntimePropertySetterFieldKey = Key(0x04000019);
 
+    // A closed generic method lists its type arguments after its parameters; an instantiation still naming a generic
+    // parameter lists none, and a method that is not generic has none to list.
+    [Fact]
+    public void OnlyAClosedGenericMethodListsItsTypeArguments()
+    {
+        var int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
+        var definition = new MethodDefinitionModel(Key(0x06000009), DeclaringTypeKey, "Echo", true,
+            MethodSignatureModel.Create(int32, int32), RelativeVirtualAddress: 1);
+        var declaring = CliTypeIdentity.Named(Assembly, "Fixtures", "Owner", false);
+        MethodInstanceModel Instance(params CliTypeIdentity[] arguments) =>
+            new(definition, declaring, [.. arguments], definition.Signature);
+
+        Assert.Equal([int32], MemberDescriptorDataBuilder.MethodArguments(Instance(int32)));
+        Assert.Empty(MemberDescriptorDataBuilder.MethodArguments(Instance(CliTypeIdentity.GenericParameter(method: true, 0))));
+        Assert.Empty(MemberDescriptorDataBuilder.MethodArguments(Instance()));
+    }
+
     [Fact]
     public void EmptyPlanEmitsNoData()
     {

@@ -218,6 +218,13 @@ internal sealed class WholeProgramAnalyzerFactory(
         // Correctness too: CreateInstance(Type, args) binds from the marked types' constructor tables, which follow the
         // same marks, and their descriptors bring constructors the member execution plan runs.
         growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(parts.MarkedMembers, receiverFlowRestart));
+        // Correctness too: DispatchProxy.Create constructs the classes written for the pairs the program reaches, which the
+        // same rewrites can add, and whose interface methods the first build never saw.
+        if (DispatchProxies.DispatchProxyLowering.Create(metadata, typeFinder, typeDefinitions, typeIdentities, methodRepository,
+                methodInstances, implementedInterfaces, baseTypes, calls, types) is { } dispatchProxies)
+        {
+            growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(dispatchProxies, receiverFlowRestart));
+        }
         // Correctness too: a lowered method's await of a virtual or interface call asks the override that runs to take
         // the call directly, and every override it reaches that is not lowered declines the request as it starts.
         growing.Add(new RuntimeAsync.VirtualDirectCallProgramReducer(typeFinder, methodRepository, delegateTypeRecognizer,

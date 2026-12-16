@@ -15,7 +15,10 @@ internal static class AnnotatedActivationApis
         method.Definition is { Name: "ConstructAnnotated" or "CreateAnnotatedInstance", GenericArity: 0 } &&
             method.DeclaringType.FullName == "System.Activator" ||
         method.Definition is { Name: "Constructor" or "IsParamArray" or "Default" or "Value", GenericArity: 0 } &&
-            method.DeclaringType.FullName == "System.Reflection.MarkedMembers";
+            method.DeclaringType.FullName == "System.Reflection.MarkedMembers" ||
+        // DispatchProxy's, which DispatchProxyReducer replaces.
+        method.Definition is { Name: "CreateProxy" } &&
+            method.DeclaringType.FullName == "System.Reflection.DispatchProxyGenerator";
 
     // The method a call instruction calls, by definition, or none for any other instruction. A call's operand always
     // names a method, so the resolver always answers for one.

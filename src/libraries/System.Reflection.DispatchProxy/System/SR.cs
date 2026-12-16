@@ -108,6 +108,12 @@ namespace System
             return resourceFormat;
         }
 
-        internal static string DispatchProxy_RuntimeProxyNotSupported => UsingResourceKeys() ? "DispatchProxy_RuntimeProxyNotSupported" : "Creating a DispatchProxy instance generates a proxy type at run time, which is not supported on NetWasm.";
+        internal static string InterfaceType_Must_Be_Interface => UsingResourceKeys() ? "InterfaceType_Must_Be_Interface" : "The type '{0}' must be an interface, not a class.";
+        internal static string BaseType_Cannot_Be_Sealed => UsingResourceKeys() ? "BaseType_Cannot_Be_Sealed" : "The base type '{0}' cannot be sealed.";
+        internal static string BaseType_Cannot_Be_Abstract => UsingResourceKeys() ? "BaseType_Cannot_Be_Abstract" : "The base type '{0}' cannot be abstract.";
+        internal static string BaseType_Must_Have_Default_Ctor => UsingResourceKeys() ? "BaseType_Must_Have_Default_Ctor" : "The base type '{0}' must have a public parameterless constructor.";
+        internal static string ProxyType_Must_Be_Derived_From_DispatchProxy => UsingResourceKeys() ? "ProxyType_Must_Be_Derived_From_DispatchProxy" : "The provided proxy type '{0}' must be derived from 'DispatchProxy'.";
+        internal static string DispatchProxy_Method_Invocation_Cannot_Be_Static => UsingResourceKeys() ? "DispatchProxy_Method_Invocation_Cannot_Be_Static" : "DispatchProxy does not support invocation of static virtual members.";
+        internal static string Arg_EmptyArray => UsingResourceKeys() ? "Arg_EmptyArray" : "Array may not be empty.";
     }
 }

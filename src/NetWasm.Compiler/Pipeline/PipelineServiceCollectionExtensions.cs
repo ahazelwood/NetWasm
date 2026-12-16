@@ -90,8 +90,10 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IImportParityVerifier, ImportParityVerifier>();
         services.AddSingleton<CompilationPipelineExecutor>();
         // A function over an engine limit repeats the compile with less inlining into its method.
+        // A program that creates DispatchProxy instances repeats the compile with their classes.
         services.AddSingleton<ICompilationPipelineExecutor>(static provider =>
-            new FunctionLimitRecompilingExecutor(provider.GetRequiredService<CompilationPipelineExecutor>()));
+            new FunctionLimitRecompilingExecutor(
+                new DispatchProxyRecompilingExecutor(provider.GetRequiredService<CompilationPipelineExecutor>())));
         services.AddSingleton<NetWasmCompilationPipeline>();
         return services;
     }

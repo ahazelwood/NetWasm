@@ -532,6 +532,57 @@ load of it: about 615 bytes of the core module at Oz for a class with two
 marked properties, and about 230 bytes per further marked property (both
 measured without custom sections).
 
+### Proxies (`DispatchProxy`)
+
+`DispatchProxy.Create<T, TProxy>()` and `DispatchProxy.Create(Type, Type)` work
+as on .NET. For each interface and proxy pair the program creates, the compiler
+writes a sealed class that derives from the proxy type and implements the
+interface and its base interfaces, as .NET's generator does at run time. Each
+interface method, property accessor and event accessor (default interface
+methods included) puts its arguments in an `object[]`, calls `Invoke` with the
+interface method's `MethodInfo` (a generic method's is closed over the call's
+type arguments), writes `ref` and `out` arguments back and converts the result,
+with .NET's exceptions for a wrong or null result. An exception `Invoke` throws
+reaches the caller unwrapped. `ArgumentException`s for a class as the interface
+and for a sealed or abstract proxy type, or one without a public parameterless
+constructor, carry .NET's messages and parameter names.
+
+```csharp
+public class Logging : DispatchProxy
+{
+    public object? Target;
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        Console.WriteLine("before " + method!.Name);
+        return method.Invoke(Target, args);
+    }
+}
+```
+
+`Create(Type, Type)` is followed the way `Activator.CreateInstance(Type)` is
+(see [Creating instances by type](#creating-instances-by-type)): a `typeof`, a
+conditional, a local assigned on several paths, a `static readonly Type`
+field. A pair the program never names, such as types read from configuration,
+throws `PlatformNotSupportedException` naming both types, as does an interface
+whose members take a pointer or a `Span` (which .NET's generated method cannot
+run either). Each proxy implements its own pair's interfaces only, and `Invoke`
+receives only the interface's methods.
+
+Where NetWasm differs on purpose: a proxy type that itself implements the
+interface works (calls through the interface reach `Invoke`, and the proxy
+type's own methods stay callable), where .NET throws `TypeLoadException`; and a
+`ref` return gives a reference to the value `Invoke` returned, where .NET throws
+`InvalidProgramException`.
+
+The cost follows the pairs. A program that never reaches `Create` carries
+nothing: a `Create` call in a method the program never reaches compiles to the
+same module as no call at all.
+Each pair costs about 640 bytes of the core module at Oz (its class, its
+constructor and its case in `Create`) and each interface method about 475 bytes
+(both measured without custom sections). The compiler writes the classes into
+an assembly of its own and compiles the program once more when a build first
+reaches a new pair.
+
 ## Complete / supported package profiles
 
 ### `System.IO.Hashing` and `System.Formats.Cbor`

@@ -270,9 +270,46 @@ internal sealed class RuntimeMethodInfo : MethodInfo
     internal override bool IsExpressionExecutable =>
         (Flags & RuntimeMemberFlags.ExpressionExecutable) != 0;
 
-    // RuntimeMethodInfo.ToString: "Int32 Add(Int32, System.String)".
+    // A closed generic method's type arguments: the compiler lists their type ids after the parameter types', with their
+    // count in the flags' high bits (MemberDescriptorDataBuilder.MethodArgumentCountShift). A method definition's own
+    // generic parameters are not deployed.
+    public override unsafe Type[] GetGenericArguments()
+    {
+        var count = (Flags >> MethodArgumentCountShift) & 0xFF;
+        if (count == 0)
+        {
+            return IsGenericMethod ? base.GetGenericArguments() : Type.EmptyTypes;
+        }
+        var ids = (int*)ParameterTypeIds + ParameterCount;
+        var arguments = new Type[count];
+        for (var index = 0; index < count; index++)
+        {
+            arguments[index] = Type.GetTypeFromSemanticId(ids[index]);
+        }
+        return arguments;
+    }
+
+    private const int MethodArgumentCountShift = 16;
+
+    // RuntimeMethodInfo.ToString: "Int32 Add(Int32, System.String)", and a closed generic method's type arguments by
+    // name: "Int32 Echo[Int32](Int32)".
     public override string ToString() =>
-        RuntimeMemberText.Type(ReturnType) + " " + Name + "(" + RuntimeMemberText.Parameters(GetParameters()) + ")";
+        RuntimeMemberText.Type(ReturnType) + " " + Name + Instantiation() + "(" + RuntimeMemberText.Parameters(GetParameters()) + ")";
+
+    private string Instantiation()
+    {
+        if (((Flags >> MethodArgumentCountShift) & 0xFF) == 0)
+        {
+            return "";
+        }
+        var arguments = GetGenericArguments();
+        var names = new string[arguments.Length];
+        for (var index = 0; index < arguments.Length; index++)
+        {
+            names[index] = arguments[index].Name;
+        }
+        return "[" + string.Join(",", names) + "]";
+    }
 
     private static InvalidOperationException MissingName() => new(
         "The compiler-generated member descriptor is missing its demanded name.");

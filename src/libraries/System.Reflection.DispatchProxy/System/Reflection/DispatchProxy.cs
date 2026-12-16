@@ -1,10 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 // Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
-// NetWasm adaptations: creating a proxy generates a type at run time, which NetWasm does not
-// provide, so Create<T, TProxy> throws PlatformNotSupportedException instead of calling
-// DispatchProxyGenerator. Create(Type, Type) is newer than the netstandard surface and is not
-// ported. Subclasses still construct and implement Invoke as usual.
+// NetWasm adaptations: .NET emits each proxy type at run time (DispatchProxyGenerator). NetWasm writes them when it
+// compiles the program instead, one sealed class per (interface, proxy base) pair the program creates a proxy for, so
+// both Create methods ask DispatchProxyGenerator for the class the compiler wrote; see that file.
 
 using System.Diagnostics.CodeAnalysis;
 
@@ -44,7 +43,31 @@ namespace System.Reflection
         public static T Create<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TProxy>()
             where TProxy : DispatchProxy
         {
-            throw new PlatformNotSupportedException(SR.DispatchProxy_RuntimeProxyNotSupported);
+            return (T)DispatchProxyGenerator.CreateProxy<T, TProxy>(typeof(T));
+        }
+
+        /// <summary>
+        /// Creates an object instance that derives from class <paramref name="proxyType"/>
+        /// and implements interface <paramref name="interfaceType"/>.
+        /// </summary>
+        /// <param name="interfaceType">The interface the proxy should implement.</param>
+        /// <param name="proxyType">The base class to use for the proxy class.</param>
+        /// <returns>An object instance that implements <paramref name="interfaceType"/>.</returns>
+        /// <exception cref="System.ArgumentNullException"><paramref name="interfaceType"/> or <paramref name="proxyType"/> is null</exception>
+        /// <exception cref="System.ArgumentException"><paramref name="interfaceType"/> is a class,
+        /// or <paramref name="proxyType"/> is sealed or does not have a parameterless constructor</exception>
+        [RequiresDynamicCode("Creating a proxy instance requires generating code at runtime")]
+        public static object Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type interfaceType, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type proxyType)
+        {
+            ArgumentNullException.ThrowIfNull(interfaceType);
+            ArgumentNullException.ThrowIfNull(proxyType);
+
+            if (!proxyType.IsAssignableTo(typeof(DispatchProxy)))
+            {
+                throw new ArgumentException(SR.Format(SR.ProxyType_Must_Be_Derived_From_DispatchProxy, proxyType.Name), nameof(proxyType));
+            }
+
+            return DispatchProxyGenerator.CreateProxyInstance(proxyType, interfaceType, nameof(interfaceType), nameof(proxyType));
         }
     }
 }

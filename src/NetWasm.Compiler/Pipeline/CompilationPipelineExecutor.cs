@@ -411,7 +411,9 @@ internal sealed class CompilationPipelineExecutor(
             metrics?.Reports.Complete(CompilerMetricsOutcome.Succeeded, null);
             return compiledResult;
         }
-        catch (Exception exception) when (!succeeded)
+        // A compile that asks to be repeated with DispatchProxy classes has not failed: DispatchProxyRecompilingExecutor
+        // repeats it, and only the repeat's outcome is reported.
+        catch (Exception exception) when (!succeeded && exception is not Analysis.DispatchProxies.DispatchProxyAssemblyRequired)
         {
             _progress.Report(CompilerProgressStage.Failed);
             CompilerException? enrichedFailure = null;

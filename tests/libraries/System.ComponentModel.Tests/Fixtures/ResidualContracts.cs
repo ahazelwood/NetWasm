@@ -179,14 +179,11 @@ public static class EntryPoint
         if (!Throws<PlatformNotSupportedException>(() => new DesignerSerializerAttribute(typeof(Command), typeof(EchoProxy)))) return 42;
 #endif
 
-        // DispatchProxy subclasses construct and dispatch; generating a proxy needs emitted code.
+        // DispatchProxy subclasses construct and dispatch, and Create builds a proxy of the pair (on NetWasm, from the class
+        // the compiler wrote for it).
         var proxy = new EchoProxy();
         if ((string?)proxy.Call("x") != "hi x") return 43;
-#if DESKTOP_ORACLE
         if (DispatchProxy.Create<IGreeter, EchoProxy>().Greet("y") != "hi y") return 44;
-#else
-        if (!Throws<PlatformNotSupportedException>(() => DispatchProxy.Create<IGreeter, EchoProxy>())) return 44;
-#endif
 
         // Runtime reflection extensions validate their receivers before any lookup.
         if (!Throws<ArgumentNullException>(() => RuntimeReflectionExtensions.GetRuntimeFields(null!)) ||

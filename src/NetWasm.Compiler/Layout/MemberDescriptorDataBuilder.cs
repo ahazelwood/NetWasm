@@ -90,7 +90,7 @@ internal sealed class MemberDescriptorDataBuilder : IMemberDescriptorDataBuilder
         var parameterAddresses = methods.ToDictionary(
             reservation => reservation.Value.CanonicalName,
             reservation => ReserveParameterTypes(
-                reservation.Value.Signature.ParameterSignatureTypes,
+                [.. reservation.Value.Signature.ParameterSignatureTypes, .. MethodArguments(reservation.Value)],
                 parameterData),
             StringComparer.Ordinal);
 
@@ -326,6 +326,7 @@ internal sealed class MemberDescriptorDataBuilder : IMemberDescriptorDataBuilder
                 flags |= RuntimeMemberDescriptorFlags.GenericMethodDefinition;
             }
         }
+        flags |= (RuntimeMemberDescriptorFlags)(MethodArguments(method).Length << MethodArgumentCountShift);
         if (method.DeclaringType.ContainsGenericParameters ||
             method.Signature.ReturnSignatureType.ContainsGenericParameters ||
             method.Signature.ParameterSignatureTypes.Any(type =>
@@ -339,6 +340,14 @@ internal sealed class MemberDescriptorDataBuilder : IMemberDescriptorDataBuilder
         }
         return flags;
     }
+
+    // A closed generic method's type arguments, which its descriptor lists after its parameter types, their count in the
+    // flags' high bits (MethodArgumentCountShift), so GetGenericArguments answers and every other descriptor keeps its
+    // size. An open instantiation lists none.
+    internal static ImmutableArray<CliTypeIdentity> MethodArguments(MethodInstanceModel method) =>
+        method.MethodArguments.Any(argument => argument.ContainsGenericParameters) ? [] : method.MethodArguments;
+
+    internal const int MethodArgumentCountShift = 16;
 
     private int ReserveParameterTypes(
         ImmutableArray<CliTypeIdentity> parameters,
