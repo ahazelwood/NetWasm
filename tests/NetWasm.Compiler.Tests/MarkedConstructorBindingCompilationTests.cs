@@ -565,13 +565,8 @@ public sealed class MarkedConstructorBindingCompilationTests
     public static TheoryData<WasmTarget, FinalWasmOptimization, int> Cases()
     {
         var data = new TheoryData<WasmTarget, FinalWasmOptimization, int>();
-        foreach (var (target, optimization) in new[]
-        {
-            (WasmTarget.Wasm32, FinalWasmOptimization.O0),
-            (WasmTarget.Wasm64, FinalWasmOptimization.O0),
-            (WasmTarget.Wasm32, FinalWasmOptimization.Oz),
-            (WasmTarget.Wasm32, FinalWasmOptimization.O3),
-        })
+        // Every level a program ships at gives the same answers.
+        foreach (var (target, optimization) in OptimizationLevels.Every)
         {
             for (var input = 0; input < Groups; input++)
             {

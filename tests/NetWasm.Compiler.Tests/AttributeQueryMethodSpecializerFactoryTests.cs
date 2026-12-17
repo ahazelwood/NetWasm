@@ -159,18 +159,18 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     // A core library with Activator ships with the compiler, so one without any of the members does not match it, and
     // the build fails naming the member.
     [Theory]
-    [InlineData(0, "System.Activator must define exactly one 'ConstructAnnotated'")]
-    [InlineData(1, "System.Activator must define exactly one 'CreateAnnotatedInstance' non-generic method")]
-    [InlineData(2, "System.Activator must define exactly one 'CreateAnnotatedInstance' generic method")]
-    [InlineData(3, "System.Activator must define exactly one 'NotAnnotated'")]
-    public void AnnotatedActivationsNeedTheirContractMembers(int members, string message)
+    [InlineData(0, "'ConstructAnnotated'")]
+    [InlineData(1, "'CreateAnnotatedInstance' non-generic method")]
+    [InlineData(2, "'CreateAnnotatedInstance' generic method")]
+    [InlineData(3, "'NotAnnotated'")]
+    public void AnnotatedActivationsNeedTheirContractMembers(int members, string member)
     {
         using var fixture = new Fixture(activatorMembers: members);
 
         var error = Assert.Throws<CompilerException>(() => fixture.Services());
 
         Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
-        Assert.Equal(message, error.Diagnostic.Message);
+        Assert.Equal("System.Activator must define exactly one " + member, error.Diagnostic.Message);
     }
 
     // Without MarkedMembers there are no constructor tables, and nothing for InvokeMarked to run.
@@ -205,18 +205,18 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     }
 
     [Theory]
-    [InlineData(0, "System.Reflection.MarkedMembers must define exactly one 'Constructor'")]
-    [InlineData(1, "System.Reflection.MarkedMembers must define exactly one 'IsParamArray'")]
-    [InlineData(2, "System.Reflection.MarkedMembers must define exactly one 'Default'")]
-    [InlineData(3, "System.Reflection.MarkedMembers must define exactly one 'Value'")]
-    public void MarkedMembersNeedTheirContractMembers(int members, string message)
+    [InlineData(0, "'Constructor'")]
+    [InlineData(1, "'IsParamArray'")]
+    [InlineData(2, "'Default'")]
+    [InlineData(3, "'Value'")]
+    public void MarkedMembersNeedTheirContractMembers(int members, string member)
     {
         using var fixture = new Fixture(activatorMembers: 4, markedMembers: members);
 
         var error = Assert.Throws<CompilerException>(() => fixture.Services());
 
         Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
-        Assert.Equal(message, error.Diagnostic.Message);
+        Assert.Equal("System.Reflection.MarkedMembers must define exactly one " + member, error.Diagnostic.Message);
     }
 
     private sealed class Fixture : IDisposable, IMethodSpecializer, ITypeRepository, IFieldRepository,

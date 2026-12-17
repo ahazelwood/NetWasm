@@ -51,25 +51,30 @@ public sealed class PayToPlaySizeTests
         Assert.Equal(expected, PayToPlaySize.WithoutCustomSections([.. Header, .. padded, .. Custom("name")]));
     }
 
-    public static TheoryData<string, byte[]> Malformed() => new()
+    // Each case is named by its shape alone: a byte array in a test's name is shortened, and a shortened name can't be
+    // selected again by name.
+    private static readonly Dictionary<string, byte[]> MalformedBytes = new()
     {
-        { "empty", [] },
-        { "short header", [0x00, 0x61, 0x73] },
-        { "wrong magic", [0x00, 0x61, 0x73, 0x6E, 0x01, 0x00, 0x00, 0x00] },
-        { "wrong version", [0x00, 0x61, 0x73, 0x6D, 0x02, 0x00, 0x00, 0x00] },
-        { "no size", [.. Header, 0x01] },
-        { "size cut off", [.. Header, 0x00, 0x80] },
-        { "size past the end", [.. Header, 0x00, 0x05, 0x01] },
-        { "custom size past the end", [.. Header, 0x00, 0x7F] },
-        { "size over 32 bits", [.. Header, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x1F] },
-        { "size of six bytes", [.. Header, 0x01, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00] },
-        { "largest size", [.. Header, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F] },
+        ["empty"] = [],
+        ["short header"] = [0x00, 0x61, 0x73],
+        ["wrong magic"] = [0x00, 0x61, 0x73, 0x6E, 0x01, 0x00, 0x00, 0x00],
+        ["wrong version"] = [0x00, 0x61, 0x73, 0x6D, 0x02, 0x00, 0x00, 0x00],
+        ["no size"] = [.. Header, 0x01],
+        ["size cut off"] = [.. Header, 0x00, 0x80],
+        ["size past the end"] = [.. Header, 0x00, 0x05, 0x01],
+        ["custom size past the end"] = [.. Header, 0x00, 0x7F],
+        ["size over 32 bits"] = [.. Header, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x1F],
+        ["size of six bytes"] = [.. Header, 0x01, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00],
+        ["largest size"] = [.. Header, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F],
     };
+
+    public static TheoryData<string> Malformed() => new(MalformedBytes.Keys);
 
     [Theory]
     [MemberData(nameof(Malformed))]
-    public void BytesThatAreNotAWellFormedModuleAreRefused(string shape, byte[] bytes)
+    public void BytesThatAreNotAWellFormedModuleAreRefused(string shape)
     {
+        var bytes = MalformedBytes[shape];
         var error = Assert.Throws<InvalidDataException>(() => PayToPlaySize.WithoutCustomSections(bytes));
         Assert.False(string.IsNullOrEmpty(error.Message), shape);
         Assert.Throws<InvalidDataException>(() => PayToPlaySize.Measure(bytes));

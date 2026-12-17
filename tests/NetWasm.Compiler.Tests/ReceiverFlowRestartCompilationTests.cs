@@ -69,13 +69,17 @@ public sealed class ReceiverFlowRestartCompilationTests
         }
         """;
 
-    public static TheoryData<WasmTarget, FinalWasmOptimization> Cases() => new()
+    // Every level a program ships at, and Wasm64 at O3, where the restart was first seen.
+    public static TheoryData<WasmTarget, FinalWasmOptimization> Cases()
     {
-        { WasmTarget.Wasm32, FinalWasmOptimization.O0 },
-        { WasmTarget.Wasm32, FinalWasmOptimization.O1 },
-        { WasmTarget.Wasm32, FinalWasmOptimization.Oz },
-        { WasmTarget.Wasm64, FinalWasmOptimization.O3 },
-    };
+        var data = new TheoryData<WasmTarget, FinalWasmOptimization>();
+        foreach (var (target, optimization) in OptimizationLevels.Every)
+        {
+            data.Add(target, optimization);
+        }
+        data.Add(WasmTarget.Wasm64, FinalWasmOptimization.O3);
+        return data;
+    }
 
     [Theory]
     [MemberData(nameof(Cases))]

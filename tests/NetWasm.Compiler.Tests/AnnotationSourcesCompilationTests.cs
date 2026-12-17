@@ -284,13 +284,8 @@ public sealed class AnnotationSourcesCompilationTests
     public static TheoryData<WasmTarget, FinalWasmOptimization, int> Cases()
     {
         var data = new TheoryData<WasmTarget, FinalWasmOptimization, int>();
-        foreach (var (target, optimization) in new[]
-        {
-            (WasmTarget.Wasm32, FinalWasmOptimization.O0),
-            (WasmTarget.Wasm64, FinalWasmOptimization.O0),
-            (WasmTarget.Wasm32, FinalWasmOptimization.Oz),
-            (WasmTarget.Wasm32, FinalWasmOptimization.O3),
-        })
+        // Every level a program ships at gives the same answers.
+        foreach (var (target, optimization) in OptimizationLevels.Every)
         {
             // Case 7 needs the type names sidecar: AConstantTypeNameMarksItsType runs it.
             foreach (var input in Enumerable.Range(0, LastCase + 1).Where(input => input != 7))

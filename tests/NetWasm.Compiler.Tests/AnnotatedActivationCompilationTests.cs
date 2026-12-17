@@ -58,6 +58,7 @@ public sealed class AnnotatedActivationCompilationTests
         public class ViaNested { }
         public class Element0 { }
         public class Element1 { }
+        public class KeptInOuter { }
 
         public static class Switch { public static bool On = true; }
 
@@ -273,6 +274,13 @@ public sealed class AnnotatedActivationCompilationTests
                         return (Activator.CreateInstance(types[1]) is Element1 ? 0 : 1) +
                             (Activator.CreateInstance(types[0]) is Element0 ? 0 : 1);
                     }
+                    // An array of typeofs also stored into another array keeps what it holds: its element is marked.
+                    case 34:
+                    {
+                        var types = new[] { typeof(KeptInOuter) };
+                        var outer = new object[] { types };
+                        return (Activator.CreateInstance(types[0]) is KeptInOuter ? 0 : 1) + (outer.Length == 1 ? 0 : 1);
+                    }
                     default:
                         return 99;
                 }
@@ -307,18 +315,13 @@ public sealed class AnnotatedActivationCompilationTests
         }
         """;
 
-    private const int LastCase = 33;
+    private const int LastCase = 34;
 
     public static TheoryData<WasmTarget, FinalWasmOptimization, int> Cases()
     {
         var data = new TheoryData<WasmTarget, FinalWasmOptimization, int>();
-        foreach (var (target, optimization) in new[]
-        {
-            (WasmTarget.Wasm32, FinalWasmOptimization.O0),
-            (WasmTarget.Wasm64, FinalWasmOptimization.O0),
-            (WasmTarget.Wasm32, FinalWasmOptimization.Oz),
-            (WasmTarget.Wasm32, FinalWasmOptimization.O3),
-        })
+        // Every level a program ships at gives the same answers.
+        foreach (var (target, optimization) in OptimizationLevels.Every)
         {
             for (var input = 0; input <= LastCase; input++)
             {
