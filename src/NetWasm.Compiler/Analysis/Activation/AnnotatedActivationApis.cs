@@ -17,8 +17,8 @@ internal static class AnnotatedActivationApis
         method.Definition is { Name: "Constructor" or "IsParamArray" or "Default" or "Value", GenericArity: 0 } &&
             method.DeclaringType.FullName == "System.Reflection.MarkedMembers";
 
-    // The method a call instruction calls, by definition: none for any other instruction, or for a call whose operand
-    // names no method.
+    // The method a call instruction calls, by definition, or none for any other instruction. A call's operand always
+    // names a method, so the resolver always answers for one.
     internal static EntityKey? Called(ICalledMethodResolver calls, CilInstruction instruction) =>
-        instruction.Operation == CilOperation.Call ? calls.Resolve(instruction)?.Definition.Key : null;
+        instruction.Operation == CilOperation.Call ? calls.Resolve(instruction)!.Definition.Key : null;
 }
