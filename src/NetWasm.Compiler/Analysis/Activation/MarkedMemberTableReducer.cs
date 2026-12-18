@@ -20,7 +20,8 @@ namespace NetWasm.Compiler.Analysis.Activation;
 // binder reads of a descriptor's parameters; Value boxes an enum or struct a marked constructor takes. A program that
 // never reaches a placeholder gets no table, and one that does pays a comparison per marked type and a descriptor per
 // marked constructor. The descriptors are the ones RuntimeMemberExecution.InvokeMarked runs, so they are also the
-// member execution plan's (IMarkedMethodDescriptors): the plan holds nothing else for InvokeMarked.
+// member execution plan's: the reducer records them (MarkedMethodDescriptorSet) and the plan reads them through
+// IMarkedMethodDescriptors, so the plan holds nothing else for InvokeMarked.
 //
 // As AnnotatedActivationReducer, each round answers the calls again from the method's own body, and a body whose
 // tables are unchanged is left as it is.
@@ -32,19 +33,26 @@ internal sealed class MarkedMemberTableReducer(
     INullableTypeResolver nullableTypes,
     Func<ConstantTypeCode, CliTypeIdentity> primitives,
     CliTypeIdentity missing,
-    IAttributeQueryBodyRewriter bodies) : IReachableProgramReducer, IMarkedMethodDescriptors
+    IAttributeQueryBodyRewriter bodies,
+    MarkedMethodDescriptorSet descriptors) : IReachableProgramReducer
 {
-    private readonly Dictionary<string, LoweredBody> _lowered = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _descriptors = new(StringComparer.Ordinal);
+    private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
+    private readonly MarkedMemberPlaceholders _placeholders = placeholders ??
+        throw new ArgumentNullException(nameof(placeholders));
+    private readonly AnnotatedConstructorTypes _annotated = annotated ??
+        throw new ArgumentNullException(nameof(annotated));
+    private readonly MarkedConstructorTable _constructors = constructors ??
+        throw new ArgumentNullException(nameof(constructors));
+    private readonly INullableTypeResolver _nullableTypes = nullableTypes ??
+        throw new ArgumentNullException(nameof(nullableTypes));
+    private readonly Func<ConstantTypeCode, CliTypeIdentity> _primitives = primitives ??
+        throw new ArgumentNullException(nameof(primitives));
+    private readonly CliTypeIdentity _missing = missing ?? throw new ArgumentNullException(nameof(missing));
+    private readonly IAttributeQueryBodyRewriter _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
+    private readonly MarkedMethodDescriptorSet _descriptors = descriptors ??
+        throw new ArgumentNullException(nameof(descriptors));
 
-    public bool Contains(MethodInstanceModel descriptor)
-    {
-        ArgumentNullException.ThrowIfNull(descriptor);
-        lock (_descriptors)
-        {
-            return _descriptors.Contains(descriptor.CanonicalName);
-        }
-    }
+    private readonly Dictionary<string, LoweredBody> _lowered = new(StringComparer.Ordinal);
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -79,15 +87,12 @@ internal sealed class MarkedMemberTableReducer(
     // Every marked type's constructors, and the value types they take that are not primitives.
     private Tables Build(ReachableProgram program)
     {
-        var types = annotated.Find(program)
-            .Where(type => constructors.Tabled(type.Type))
-            .Select(type => (type.Type, Constructors: constructors.Constructors(type)))
+        var types = _annotated.Find(program)
+            .Where(type => _constructors.Tabled(type.Type))
+            .Select(type => (type.Type, Constructors: _constructors.Constructors(type)))
             .ToImmutableArray();
         var all = types.SelectMany(type => type.Constructors).ToImmutableArray();
-        lock (_descriptors)
-        {
-            _descriptors.UnionWith(all.Select(constructor => constructor.Method.CanonicalName));
-        }
+        _descriptors.Add(all.Select(constructor => constructor.Method));
         var values = all
             .SelectMany(constructor => constructor.Method.Signature.ParameterSignatureTypes)
             .Select(type => type.StackKind == CliValueKind.ManagedAddress ? type.ElementType! : type)
@@ -102,7 +107,7 @@ internal sealed class MarkedMemberTableReducer(
         return new(types, all, values, key);
     }
 
-    private bool IsNullable(CliTypeIdentity type) => nullableTypes.Resolve(type) is not null;
+    private bool IsNullable(CliTypeIdentity type) => _nullableTypes.Resolve(type) is not null;
 
     private CilMethodBody Lower(CilMethodBody body, Tables tables)
     {
@@ -124,7 +129,7 @@ internal sealed class MarkedMemberTableReducer(
             replacements.Add(instruction.Offset, fragment);
             nextLocal += fragment.LocalTypes.Length;
         }
-        return bodies.Rewrite(body, replacements.ToImmutable()) with { OptimizesAgain = true };
+        return _bodies.Rewrite(body, replacements.ToImmutable()) with { OptimizesAgain = true };
     }
 
     // type, index -> object: the marked type's index-th constructor descriptor, null past its last; the Type itself for
@@ -136,13 +141,13 @@ internal sealed class MarkedMemberTableReducer(
         var index = firstLocal + 1;
         fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(index));
         fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(type));
-        foreach (var (candidate, constructors) in tables.Types)
+        foreach (var (candidate, typeConstructors) in tables.Types)
         {
             var toNextType = fragment.Compare(type, candidate);
-            for (var position = 0; position < constructors.Length; position++)
+            for (var position = 0; position < typeConstructors.Length; position++)
             {
                 var toNext = fragment.CompareIndex(index, position);
-                fragment.LoadMethod(constructors[position].Method);
+                fragment.LoadMethod(typeConstructors[position].Method);
                 fragment.Exit(toNext);
             }
             fragment.Emit(CilOperation.LoadNull, new CilOperand.None());
@@ -202,7 +207,7 @@ internal sealed class MarkedMemberTableReducer(
     {
         if (value.Kind == ParameterDefaultKind.Optional)
         {
-            fragment.LoadType(missing);
+            fragment.LoadType(_missing);
             return;
         }
         switch (value.Value)
@@ -239,7 +244,7 @@ internal sealed class MarkedMemberTableReducer(
                 fragment.Emit(CilOperation.LoadInt32, new CilOperand.ConstantI4(Convert.ToInt32(value.Value, System.Globalization.CultureInfo.InvariantCulture)));
                 break;
         }
-        fragment.Emit(CilOperation.Box, new CilOperand.TypeIdentity(primitives(value.TypeCode)));
+        fragment.Emit(CilOperation.Box, new CilOperand.TypeIdentity(_primitives(value.TypeCode)));
     }
 
     // type, bits -> object: a box of a value type a marked constructor takes: an enum holding bits, any other struct's
@@ -275,7 +280,7 @@ internal sealed class MarkedMemberTableReducer(
     }
 
     private MarkedMemberPlaceholder? Placeholder(CilInstruction instruction) =>
-        AnnotatedActivationApis.Called(calls, instruction) is { } key ? placeholders.Find(key) : null;
+        AnnotatedActivationApis.Called(_calls, instruction) is { } key ? _placeholders.Find(key) : null;
 
     private bool Calls(CilMethodBody body) => body.Instructions.Any(instruction => Placeholder(instruction) is not null);
 
@@ -292,6 +297,41 @@ internal sealed class MarkedMemberTableReducer(
 internal interface IMarkedMethodDescriptors
 {
     bool Contains(MethodInstanceModel descriptor);
+}
+
+// The descriptors MarkedMemberTableReducer has written into a table: it adds them as it builds each round's tables, and
+// the member planner reads them (MarkedMethodDescriptors). Rounds run in parallel, hence the lock.
+internal sealed class MarkedMethodDescriptorSet
+{
+    private readonly HashSet<string> _names = new(StringComparer.Ordinal);
+
+    internal void Add(IEnumerable<MethodInstanceModel> descriptors)
+    {
+        lock (_names)
+        {
+            _names.UnionWith(descriptors.Select(descriptor => descriptor.CanonicalName));
+        }
+    }
+
+    internal bool Contains(MethodInstanceModel descriptor)
+    {
+        lock (_names)
+        {
+            return _names.Contains(descriptor.CanonicalName);
+        }
+    }
+}
+
+internal sealed class MarkedMethodDescriptors(MarkedMethodDescriptorSet descriptors) : IMarkedMethodDescriptors
+{
+    private readonly MarkedMethodDescriptorSet _descriptors = descriptors ??
+        throw new ArgumentNullException(nameof(descriptors));
+
+    public bool Contains(MethodInstanceModel descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        return _descriptors.Contains(descriptor);
+    }
 }
 
 internal sealed class NoMarkedMethodDescriptors : IMarkedMethodDescriptors
@@ -315,6 +355,6 @@ internal sealed record MarkedMemberPlaceholder(MarkedMemberPlaceholderKind Kind,
 
 internal sealed class MarkedMemberPlaceholders(ImmutableArray<MarkedMemberPlaceholder> placeholders)
 {
-    public MarkedMemberPlaceholder? Find(EntityKey method) =>
+    internal MarkedMemberPlaceholder? Find(EntityKey method) =>
         placeholders.FirstOrDefault(placeholder => placeholder.Method == method);
 }

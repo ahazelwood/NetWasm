@@ -19,10 +19,10 @@ internal sealed class ReceiverFlowRestart
 {
     private bool _requested;
 
-    public void Request() => _requested = true;
+    internal void Request() => _requested = true;
 
     // Whether a restart was asked for since the last call; asking clears it.
-    public bool Take()
+    internal bool Take()
     {
         var requested = _requested;
         _requested = false;

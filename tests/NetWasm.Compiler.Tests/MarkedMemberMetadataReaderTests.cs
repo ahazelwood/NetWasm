@@ -23,16 +23,16 @@ public sealed class MarkedMemberMetadataReaderTests
         using var image = new Image();
         var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
 
-        Assert.Equal(3, reader.Parameter(image.Method("Annotated"), 0));
-        Assert.Equal(0, reader.Parameter(image.Method("Annotated"), 1));
+        Assert.Equal(3, reader.Read(AnnotationSite.Parameter(image.Method("Annotated"), 0)));
+        Assert.Equal(0, reader.Read(AnnotationSite.Parameter(image.Method("Annotated"), 1)));
         // Past the signature's last parameter there is none.
-        Assert.Equal(0, reader.Parameter(image.Method("Annotated"), 5));
-        Assert.Equal(-1, reader.Field(image.Field("Stored")));
-        Assert.Equal(0, reader.Field(image.Field("Plain")));
+        Assert.Equal(0, reader.Read(AnnotationSite.Parameter(image.Method("Annotated"), 5)));
+        Assert.Equal(-1, reader.Read(AnnotationSite.Field(image.Field("Stored"))));
+        Assert.Equal(0, reader.Read(AnnotationSite.Field(image.Field("Plain"))));
         // A Param row numbered past the signature is not a parameter.
-        Assert.Equal(0, reader.Parameter(image.Method("StrayRow"), 0));
+        Assert.Equal(0, reader.Read(AnnotationSite.Parameter(image.Method("StrayRow"), 0)));
         // The runtime's own methods (a multidimensional array's accessors) have no definition row.
-        Assert.Equal(0, reader.Parameter(new(image.Identity, 0x0A000001), 0));
+        Assert.Equal(0, reader.Read(AnnotationSite.Parameter(new(image.Identity, 0x0A000001), 0)));
     }
 
     // A blob that is not the prolog, one int32 and no named arguments (a library's broken lookalike) asks for nothing:
@@ -46,7 +46,7 @@ public sealed class MarkedMemberMetadataReaderTests
         using var image = new Image();
         var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
 
-        Assert.Equal(0, reader.Parameter(image.Method(method), 0));
+        Assert.Equal(0, reader.Read(AnnotationSite.Parameter(image.Method(method), 0)));
     }
 
     // An attribute of the same name in another namespace, or on a type reference's other shape, is not the annotation.
@@ -56,8 +56,8 @@ public sealed class MarkedMemberMetadataReaderTests
         using var image = new Image();
         var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
 
-        Assert.Equal(0, reader.Parameter(image.Method("Lookalike"), 0));
-        Assert.Equal(7, reader.Parameter(image.Method("Referenced"), 0));
+        Assert.Equal(0, reader.Read(AnnotationSite.Parameter(image.Method("Lookalike"), 0)));
+        Assert.Equal(7, reader.Read(AnnotationSite.Parameter(image.Method("Referenced"), 0)));
     }
 
     [Fact]
@@ -67,9 +67,9 @@ public sealed class MarkedMemberMetadataReaderTests
         var reader = new ParameterFactsReaderFactory().Create(image.Snapshot);
         var method = image.Method("Defaults");
 
-        var defaults = reader.Defaults(method);
+        var defaults = reader.Read(method).Defaults;
 
-        Assert.True(reader.IsParamArray(method));
+        Assert.True(reader.Read(method).IsParamArray);
         Assert.Equal(
         [
             new ParameterDefault(ParameterDefaultKind.Constant, ConstantTypeCode.Boolean, true),
@@ -91,7 +91,7 @@ public sealed class MarkedMemberMetadataReaderTests
             ParameterDefault.None,
         ], defaults);
         // Each answer is read once.
-        Assert.True(reader.Defaults(method) == reader.Defaults(method));
+        Assert.Same(reader.Read(method), reader.Read(method));
     }
 
     [Fact]
@@ -100,14 +100,14 @@ public sealed class MarkedMemberMetadataReaderTests
         using var image = new Image();
         var reader = new ParameterFactsReaderFactory().Create(image.Snapshot);
 
-        Assert.False(reader.IsParamArray(image.Method("Annotated")));
-        Assert.Equal([ParameterDefault.None, ParameterDefault.None], reader.Defaults(image.Method("Annotated")));
+        Assert.False(reader.Read(image.Method("Annotated")).IsParamArray);
+        Assert.Equal([ParameterDefault.None, ParameterDefault.None], reader.Read(image.Method("Annotated")).Defaults);
         // A [ParamArray] on a parameter other than the last makes nothing a params array.
-        Assert.False(reader.IsParamArray(image.Method("ParamArrayFirst")));
+        Assert.False(reader.Read(image.Method("ParamArrayFirst")).IsParamArray);
         // HasDefault without a Constant row is no default; a Param row past the signature is skipped.
-        Assert.Equal([ParameterDefault.None], reader.Defaults(image.Method("StrayRow")));
-        Assert.False(reader.IsParamArray(new(image.Identity, 0x0A000001)));
-        Assert.Empty(reader.Defaults(new(image.Identity, 0x0A000001)));
+        Assert.Equal([ParameterDefault.None], reader.Read(image.Method("StrayRow")).Defaults);
+        Assert.False(reader.Read(new(image.Identity, 0x0A000001)).IsParamArray);
+        Assert.Empty(reader.Read(new(image.Identity, 0x0A000001)).Defaults);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class MarkedMemberMetadataReaderTests
 
         foreach (var method in new[] { "ShortConstant", "ClassConstant" })
         {
-            var error = Assert.Throws<CompilerException>(() => reader.Defaults(image.Method(method)));
+            var error = Assert.Throws<CompilerException>(() => reader.Read(image.Method(method)).Defaults);
             Assert.Equal(DiagnosticCode.UnsupportedMetadata, error.Diagnostic.Code);
             Assert.Contains("malformed parameter list or default value", error.Diagnostic.Message, StringComparison.Ordinal);
         }
@@ -132,7 +132,7 @@ public sealed class MarkedMemberMetadataReaderTests
         var reader = new ParameterFactsReaderFactory().Create(image.Snapshot);
 
         Assert.Equal([new ParameterDefault(ParameterDefaultKind.Constant, ConstantTypeCode.Int32, 5)],
-            reader.Defaults(image.Method("GenericDefault")));
+            reader.Read(image.Method("GenericDefault")).Defaults);
     }
 
     // CoreLib, which defines System.Type, writes a (signature, Type) [DynamicDependency]'s type as a definition.
@@ -140,10 +140,10 @@ public sealed class MarkedMemberMetadataReaderTests
     public void ADependencyOnTheLocalSystemTypeReadsItsName()
     {
         using var image = new Image();
-        var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
+        var dependencyReader = new DynamicDependencyReaderFactory().Create(image.Snapshot);
 
         Assert.Equal([new DynamicDependency("x", 0, "A.B", null)],
-            reader.DynamicDependencies(image.Method("DependencyLocalType")));
+            dependencyReader.Read(image.Method("DependencyLocalType")));
     }
 
     // A wrong prolog, or a constructor whose second parameter is a type other than System.Type (another definition of
@@ -155,9 +155,9 @@ public sealed class MarkedMemberMetadataReaderTests
     public void AMalformedDependencyNamesNothing(string method)
     {
         using var image = new Image();
-        var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
+        var dependencyReader = new DynamicDependencyReaderFactory().Create(image.Snapshot);
 
-        Assert.Empty(reader.DynamicDependencies(image.Method(method)));
+        Assert.Empty(dependencyReader.Read(image.Method(method)));
     }
 
     [Fact]

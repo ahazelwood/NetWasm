@@ -125,13 +125,6 @@ NetWasm.Compiler.Tests.Analysis.ThrowCheckHoisterTests
 NetWasm.Compiler.Tests.Analysis.TypePairMemoTests
 NetWasm.Compiler.Tests.AnalyzedSitePlannerTests
 NetWasm.Compiler.Tests.AngleConversionCompilationTests
-NetWasm.Compiler.Tests.AnnotatedActivationCompilationTests
-NetWasm.Compiler.Tests.AnnotatedActivationApisTests
-NetWasm.Compiler.Tests.AnnotationSourceReaderTests
-NetWasm.Compiler.Tests.AnnotationSourcesCompilationTests
-NetWasm.Compiler.Tests.MarkedConstructorBindingCompilationTests
-NetWasm.Compiler.Tests.MarkedMemberMetadataReaderTests
-NetWasm.Compiler.Tests.TypeSetValueTests
 NetWasm.Compiler.Tests.ArrayBoundsCheckEliminatorTests
 NetWasm.Compiler.Tests.ArrayCreationRootPlannerTests
 NetWasm.Compiler.Tests.ArrayElementNullCheckCompilationTests
@@ -218,7 +211,6 @@ NetWasm.Compiler.Tests.ConcurrentQueueCompilationTests
 NetWasm.Compiler.Tests.ConditionalWeakTableRuntimeIntrinsicRegistryTests
 NetWasm.Compiler.Tests.ConsoleNumberFormattingPayForPlayCompilationTests
 NetWasm.Compiler.Tests.ConstantStaticFieldCompilationTests
-NetWasm.Compiler.Tests.ConstantTypeNamesTests
 NetWasm.Compiler.Tests.ConstantStringCallRewriterTests
 NetWasm.Compiler.Tests.ConstructedGenericCastCompilationTests
 NetWasm.Compiler.Tests.ConstructedReceiverPlannerTests
@@ -631,7 +623,6 @@ NetWasm.Compiler.Tests.PackedSimdLaneSemanticsTests
 NetWasm.Compiler.Tests.PackedValueLayoutResolverTests
 NetWasm.Compiler.Tests.PatternCompilationTests
 NetWasm.Compiler.Tests.PayForPlayFormattingCompilationTests
-NetWasm.Compiler.Tests.PayToPlaySizeTests
 NetWasm.Compiler.Tests.Pipeline.DeclinedJavaScriptBindingReporterTests
 NetWasm.Compiler.Tests.Pipeline.ImportParityVerifierTests
 NetWasm.Compiler.Tests.Pipeline.PipelineReaderTests

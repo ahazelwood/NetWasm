@@ -19,7 +19,7 @@ internal sealed class ActivatorConstructionClassifier(
     IMethodInstanceResolver methodInstances,
     ISymbolFormatter symbols)
 {
-    public (ActivatorConstruction Kind, MethodInstanceModel? Constructor) Classify(CliTypeIdentity createdType)
+    internal (ActivatorConstruction Kind, MethodInstanceModel? Constructor) Classify(CliTypeIdentity createdType)
     {
         if (createdType.Shape is not (CliTypeShape.Primitive or CliTypeShape.Named or
                 CliTypeShape.GenericInstantiation) ||
@@ -49,7 +49,7 @@ internal sealed class ActivatorConstructionClassifier(
     }
 
     // A generic type definition named on its own, as typeof(Box<>) names it: open, so no constructor makes it.
-    public bool IsOpenDefinition(CliTypeIdentity type) =>
+    internal bool IsOpenDefinition(CliTypeIdentity type) =>
         type.Shape == CliTypeShape.Named && typeDefinitions.ResolveTypeIdentity(type).GenericArity > 0;
 
     private MethodInstanceModel Instance(MethodDefinitionModel constructor, CliTypeIdentity createdType) =>

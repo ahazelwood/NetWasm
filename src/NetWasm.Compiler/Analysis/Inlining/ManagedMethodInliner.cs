@@ -50,8 +50,10 @@ internal sealed class ManagedMethodInliner(
         var constructed = new HashSet<int>();
         var maximumInlineStack = 0;
         var changed = false;
-        // The methods copied in, with those their own bodies had copied in (InlinedMethods).
+        // The methods copied in, with those their own bodies had copied in (InlinedMethods), and their instances
+        // (InlinedInstances).
         var inlined = body.InlinedMethods.ToBuilder();
+        var inlinedInstances = body.InlinedInstances.ToBuilder();
         var loops = LoopSpans.Of(body);
         var exposed = body.Instructions
             .Where((instruction, index) => instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress &&
@@ -193,6 +195,11 @@ internal sealed class ManagedMethodInliner(
             maximumInlineStack = Math.Max(maximumInlineStack, plan.Body.MaxStack + (instance is null ? 0 : 1));
             inlined.Add(plan.Method.CanonicalName);
             inlined.UnionWith(plan.Body.InlinedMethods);
+            inlinedInstances[plan.Method.CanonicalName] = plan.Method;
+            foreach (var (name, copied) in plan.Body.InlinedInstances)
+            {
+                inlinedInstances.TryAdd(name, copied);
+            }
             changed = true;
         }
 
@@ -226,6 +233,7 @@ internal sealed class ManagedMethodInliner(
             Instructions = instructions.MoveToImmutable(),
             ExceptionRegions = [.. body.ExceptionRegions.Select(region => Remap(region, offsets))],
             InlinedMethods = inlined.ToImmutable(),
+            InlinedInstances = inlinedInstances.ToImmutable(),
         };
     }
 

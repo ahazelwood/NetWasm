@@ -40,6 +40,7 @@ namespace System
         internal static string Arg_DivideByZero => UsingResourceKeys() ? "Arg_DivideByZero" : "Attempted to divide by zero.";
         internal static string Arg_DllNotFoundException => UsingResourceKeys() ? "Arg_DllNotFoundException" : "Dll was not found.";
         internal static string Arg_DuplicateWaitObjectException => UsingResourceKeys() ? "Arg_DuplicateWaitObjectException" : "Duplicate objects in argument.";
+        internal static string Arg_EmptyArray => UsingResourceKeys() ? "Arg_EmptyArray" : "Array may not be empty.";
         internal static string Arg_EntryPointNotFoundException => UsingResourceKeys() ? "Arg_EntryPointNotFoundException" : "Entry point was not found.";
         internal static string Arg_EnumIllegalVal => UsingResourceKeys() ? "Arg_EnumIllegalVal" : "Illegal enum value: {0}.";
         internal static string Arg_ExecutionEngineException => UsingResourceKeys() ? "Arg_ExecutionEngineException" : "Internal error in the runtime.";
@@ -306,6 +307,7 @@ namespace System
         internal static string InsufficientMemory_MemFailPoint_VAFrag => UsingResourceKeys() ? "InsufficientMemory_MemFailPoint_VAFrag" : "Insufficient available memory to meet the expected demands of an operation at this time, possibly due to virtual address space fragmentation.  Please try again later.";
         internal static string InvalidCast_CannotCastNullToValueType => UsingResourceKeys() ? "InvalidCast_CannotCastNullToValueType" : "Null object cannot be converted to a value type.";
         internal static string InvalidCast_DBNull => UsingResourceKeys() ? "InvalidCast_DBNull" : "Object cannot be cast to DBNull.";
+        internal static string InvalidCast_DownCastArrayElement => UsingResourceKeys() ? "InvalidCast_DownCastArrayElement" : "At least one element in the source array could not be cast down to the destination array type.";
         internal static string InvalidCast_Empty => UsingResourceKeys() ? "InvalidCast_Empty" : "Object cannot be cast to Empty.";
         internal static string InvalidCast_FromDBNull => UsingResourceKeys() ? "InvalidCast_FromDBNull" : "Object cannot be cast from DBNull to other types.";
         internal static string InvalidCast_FromTo => UsingResourceKeys() ? "InvalidCast_FromTo" : "Invalid cast from '{0}' to '{1}'.";
@@ -343,13 +345,16 @@ namespace System
         internal static string Lazy_ctor_ModeInvalid => UsingResourceKeys() ? "Lazy_ctor_ModeInvalid" : "The mode argument specifies an invalid value.";
         internal static string Lock_Enter_WaiterCountOverflow_OutOfMemoryException => UsingResourceKeys() ? "Lock_Enter_WaiterCountOverflow_OutOfMemoryException" : "The lock has reached the limit of how many threads may wait for the lock.";
         internal static string Lock_Exit_SynchronizationLockException => UsingResourceKeys() ? "Lock_Exit_SynchronizationLockException" : "The calling thread does not hold the lock.";
+        internal static string MissingField => UsingResourceKeys() ? "MissingField" : "Field not found.";
         internal static string MissingField_Name => UsingResourceKeys() ? "MissingField_Name" : "Field '{0}.{1}' not found.";
+        internal static string MissingMember => UsingResourceKeys() ? "MissingMember" : "Member not found.";
         internal static string MissingMember_Name => UsingResourceKeys() ? "MissingMember_Name" : "Member '{0}.{1}' not found.";
         internal static string MissingMethod_Name => UsingResourceKeys() ? "MissingMethod_Name" : "Method '{0}.{1}' not found.";
         internal static string NamedWaitHandles_ExistingObjectIncompatibleWithCurrentUserOnly => UsingResourceKeys() ? "NamedWaitHandles_ExistingObjectIncompatibleWithCurrentUserOnly" : "An object with the specified name '{0}' exists and can't be opened because it's not compatible with the specified option 'CurrentUserOnly = true'.";
         internal static string NamedWaitHandles_IncompatibleNamePrefix => UsingResourceKeys() ? "NamedWaitHandles_IncompatibleNamePrefix" : "The specified name '{0}' has a prefix that is not compatible with the specified option 'CurrentSessionOnly'.";
         internal static string NotSupported_CannotCallEqualsOnSpan => UsingResourceKeys() ? "NotSupported_CannotCallEqualsOnSpan" : "Equals() on Span and ReadOnlySpan is not supported. Use operator== instead.";
         internal static string NotSupported_CannotCallGetHashCodeOnSpan => UsingResourceKeys() ? "NotSupported_CannotCallGetHashCodeOnSpan" : "GetHashCode() on Span and ReadOnlySpan is not supported.";
+        internal static string NotSupported_ChangeType => UsingResourceKeys() ? "NotSupported_ChangeType" : "ChangeType operation is not supported.";
         internal static string NotSupported_DBNullSerial => UsingResourceKeys() ? "NotSupported_DBNullSerial" : "Only one DBNull instance may exist, and calls to DBNull deserialization methods are not allowed.";
         internal static string NotSupported_FixedSizeCollection => UsingResourceKeys() ? "NotSupported_FixedSizeCollection" : "Collection was of a fixed size.";
         internal static string NotSupported_IntegerEnumOrPrimitiveTypeRequired => UsingResourceKeys() ? "NotSupported_IntegerEnumOrPrimitiveTypeRequired" : "The specified type must be an integer primitive type or an enum type.";

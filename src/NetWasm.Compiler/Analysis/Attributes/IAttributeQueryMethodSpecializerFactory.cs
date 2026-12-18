@@ -13,8 +13,9 @@ internal sealed class AttributeQueryServices(
     IAttributeQueryLowerer queries,
     NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer runtimeTypeQueries,
     IUnplannedAttributeQueryFinder unplannedQueries,
-    NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer? annotatedActivations = null,
-    Activation.MarkedMemberTableReducer? markedMembers = null)
+    NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer annotatedActivations,
+    NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer markedMembers,
+    Activation.IMarkedMethodDescriptors markedDescriptors)
 {
     public IMethodSpecializer Specializer { get; } = specializer;
     // The lowering of the queries the specializer resolves, for another specializer's bodies.
@@ -23,13 +24,11 @@ internal sealed class AttributeQueryServices(
     // Finds the queries the settled program leaves to their run-time paths (NW1019).
     public IUnplannedAttributeQueryFinder UnplannedQueries { get; } = unplannedQueries;
     // Answers Activator.CreateInstance(Type) from the types the program passes to constructor annotations.
-    public NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer AnnotatedActivations { get; } =
-        annotatedActivations ?? EmptyProgramReducer.Instance;
+    public NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer AnnotatedActivations { get; } = annotatedActivations;
     // Writes the marked members' tables (MarkedMembers), whose descriptors are InvokeMarked's.
-    public NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer MarkedMembers { get; } =
-        (NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer?)markedMembers ?? EmptyProgramReducer.Instance;
-    public Activation.IMarkedMethodDescriptors MarkedMethodDescriptors { get; } =
-        (Activation.IMarkedMethodDescriptors?)markedMembers ?? Activation.NoMarkedMethodDescriptors.Instance;
+    public NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer MarkedMembers { get; } = markedMembers;
+    // The descriptors those tables hold, which the member planner keeps.
+    public Activation.IMarkedMethodDescriptors MarkedMethodDescriptors { get; } = markedDescriptors;
 }
 
 internal interface IAttributeQueryMethodSpecializerFactory
@@ -48,5 +47,6 @@ internal interface IAttributeQueryMethodSpecializerFactory
         IBaseTypeResolver baseTypes,
         ICalledMethodResolver calls,
         ITypeOperandResolver types,
-        ISymbolFormatter symbols);
+        ISymbolFormatter symbols,
+        IMethodBodyReader methodBodies);
 }

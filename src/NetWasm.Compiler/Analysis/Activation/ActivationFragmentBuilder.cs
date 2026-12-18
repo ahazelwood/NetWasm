@@ -15,7 +15,7 @@ internal sealed class ActivationFragmentBuilder
     private readonly List<CilInstruction> _instructions = [];
     private readonly List<int> _toEnd = [];
 
-    public int Emit(CilOperation operation, CilOperand operand)
+    internal int Emit(CilOperation operation, CilOperand operand)
     {
         var offset = _instructions.Count;
         _instructions.Add(new(offset, offset + 1, operation, operand));
@@ -23,7 +23,7 @@ internal sealed class ActivationFragmentBuilder
     }
 
     // Whether local `type` is the candidate's Type object: by reference, as RuntimeType objects are unique.
-    public int Compare(int type, CliTypeIdentity candidate)
+    internal int Compare(int type, CliTypeIdentity candidate)
     {
         Emit(CilOperation.LoadLocal, new CilOperand.Index(type));
         LoadType(candidate);
@@ -31,7 +31,7 @@ internal sealed class ActivationFragmentBuilder
     }
 
     // Whether local `method` is the candidate's descriptor: by reference, as each method has one.
-    public int CompareMethod(int method, MethodInstanceModel candidate)
+    internal int CompareMethod(int method, MethodInstanceModel candidate)
     {
         Emit(CilOperation.LoadLocal, new CilOperand.Index(method));
         LoadMethod(candidate);
@@ -39,7 +39,7 @@ internal sealed class ActivationFragmentBuilder
     }
 
     // Whether int32 local `index` holds the value.
-    public int CompareIndex(int index, int value)
+    internal int CompareIndex(int index, int value)
     {
         Emit(CilOperation.LoadLocal, new CilOperand.Index(index));
         Emit(CilOperation.LoadInt32, new CilOperand.ConstantI4(value));
@@ -47,7 +47,7 @@ internal sealed class ActivationFragmentBuilder
     }
 
     // typeof(type), as the Type object.
-    public void LoadType(CliTypeIdentity type)
+    internal void LoadType(CliTypeIdentity type)
     {
         Emit(CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(type));
         Emit(CilOperation.MaterializeType, new CilOperand.TypeIdentity(type));
@@ -55,7 +55,7 @@ internal sealed class ActivationFragmentBuilder
 
     // MethodBase.GetMethodFromHandle(method's handle): its descriptor. A member of a generic instantiation takes its
     // declaring type's handle as well, as on .NET, where the handle alone throws ArgumentException.
-    public void LoadMethod(MethodInstanceModel method)
+    internal void LoadMethod(MethodInstanceModel method)
     {
         Emit(CilOperation.LoadMethodToken, new CilOperand.MethodInstance(method));
         if (method.DeclaringType.Shape != CliTypeShape.GenericInstantiation)
@@ -68,13 +68,13 @@ internal sealed class ActivationFragmentBuilder
     }
 
     // Ends a case: to the end, and the comparison that skipped it lands here.
-    public void Exit(int toNext)
+    internal void Exit(int toNext)
     {
         _toEnd.Add(Emit(CilOperation.Branch, new CilOperand.BranchTarget(0)));
         Target(toNext);
     }
 
-    public AttributeCilFragment Build(ImmutableArray<CliTypeIdentity> localTypes)
+    internal AttributeCilFragment Build(ImmutableArray<CliTypeIdentity> localTypes)
     {
         foreach (var branch in _toEnd)
         {

@@ -49,30 +49,31 @@ public sealed class AnnotationSourceReaderTests
         using var image = new Compiled(Source);
         var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
 
-        Assert.Equal(1, reader.ReturnValue(image.Method("Read.Members", "Returned")));
-        Assert.Equal(0, reader.ReturnValue(image.Method("Read.Members", "NotReturned")));
-        Assert.Equal(0, reader.GenericParameter(image.Method("Read.Members", "Generic"), 0));
-        Assert.Equal(3, reader.GenericParameter(image.Method("Read.Members", "Generic"), 1));
+        Assert.Equal(1, reader.Read(AnnotationSite.ReturnValue(image.Method("Read.Members", "Returned"))));
+        Assert.Equal(0, reader.Read(AnnotationSite.ReturnValue(image.Method("Read.Members", "NotReturned"))));
+        Assert.Equal(0, reader.Read(AnnotationSite.GenericParameter(image.Method("Read.Members", "Generic"), 0)));
+        Assert.Equal(3, reader.Read(AnnotationSite.GenericParameter(image.Method("Read.Members", "Generic"), 1)));
         // Past the last generic parameter, and on a field, there is none.
-        Assert.Equal(0, reader.GenericParameter(image.Method("Read.Members", "Generic"), 2));
-        Assert.Equal(-1, reader.GenericParameter(image.Type("Read.Marked`2"), 0));
-        Assert.Equal(0, reader.GenericParameter(image.Type("Read.Marked`2"), 1));
-        Assert.Equal(0, reader.GenericParameter(new(image.Identity, 0x04000001), 0));
-        Assert.Equal(3, reader.Type(image.Type("Read.IMarked")));
-        Assert.Equal(4, reader.Type(image.Type("Read.Marked`2")));
-        Assert.Equal(0, reader.Type(image.Type("Read.Plain")));
-        Assert.Equal([image.Type("Read.IMarked"), image.Type("Read.Marked`2")], reader.AnnotatedTypes());
+        Assert.Equal(0, reader.Read(AnnotationSite.GenericParameter(image.Method("Read.Members", "Generic"), 2)));
+        Assert.Equal(-1, reader.Read(AnnotationSite.GenericParameter(image.Type("Read.Marked`2"), 0)));
+        Assert.Equal(0, reader.Read(AnnotationSite.GenericParameter(image.Type("Read.Marked`2"), 1)));
+        Assert.Equal(0, reader.Read(AnnotationSite.GenericParameter(new(image.Identity, 0x04000001), 0)));
+        Assert.Equal(3, reader.Read(AnnotationSite.Type(image.Type("Read.IMarked"))));
+        Assert.Equal(4, reader.Read(AnnotationSite.Type(image.Type("Read.Marked`2"))));
+        Assert.Equal(0, reader.Read(AnnotationSite.Type(image.Type("Read.Plain"))));
+        var types = new AnnotatedTypeFinderFactory().Create(image.Snapshot);
+        Assert.Equal([image.Type("Read.IMarked"), image.Type("Read.Marked`2")], types.Find());
         // The list is read once.
-        Assert.True(reader.AnnotatedTypes() == reader.AnnotatedTypes());
+        Assert.True(types.Find() == types.Find());
     }
 
     [Fact]
     public void EachDynamicDependencyFormIsRead()
     {
         using var image = new Compiled(Source);
-        var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
+        var dependencyReader = new DynamicDependencyReaderFactory().Create(image.Snapshot);
 
-        var dependencies = reader.DynamicDependencies(image.Method("Read.Members", "Dependencies"));
+        var dependencies = dependencyReader.Read(image.Method("Read.Members", "Dependencies"));
 
         // A typeof of a type in the same assembly is written without its assembly.
         Assert.Contains(new DynamicDependency("#ctor", 0, "Read.Plain", null), dependencies);
@@ -82,9 +83,9 @@ public sealed class AnnotationSourceReaderTests
         // A named argument (Condition) after the fixed ones is left as it is.
         Assert.Contains(new DynamicDependency(null, 4, "Read.Plain", "Read"), dependencies);
         Assert.Equal(5, dependencies.Length);
-        Assert.Empty(reader.DynamicDependencies(image.Method("Read.Members", "Returned")));
+        Assert.Empty(dependencyReader.Read(image.Method("Read.Members", "Returned")));
         // The runtime's own methods have no definition row.
-        Assert.Empty(reader.DynamicDependencies(new(image.Identity, 0x0A000001)));
+        Assert.Empty(dependencyReader.Read(new(image.Identity, 0x0A000001)));
     }
 
     // A library's own DynamicDependencyAttribute is honoured by name, so one with another constructor is a malformed
@@ -115,9 +116,9 @@ public sealed class AnnotationSourceReaderTests
                 }
             }
             """);
-        var reader = new DynamicallyAccessedMembersReaderFactory().Create(image.Snapshot);
+        var dependencyReader = new DynamicDependencyReaderFactory().Create(image.Snapshot);
 
-        Assert.Empty(reader.DynamicDependencies(image.Method("Read.Members", "Dependencies")));
+        Assert.Empty(dependencyReader.Read(image.Method("Read.Members", "Dependencies")));
     }
 
     // An assembly compiled from source, loaded as the compiler loads one.

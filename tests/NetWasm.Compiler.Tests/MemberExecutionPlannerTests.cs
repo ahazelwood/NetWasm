@@ -242,18 +242,39 @@ public sealed class MemberExecutionPlannerTests
         public bool Contains(MethodInstanceModel descriptor) => descriptor.CanonicalName == marked.CanonicalName;
     }
 
+    // The reducer records the descriptors it tables, and the planner reads exactly those.
+    [Fact]
+    public void MarkedDescriptorsAreTheOnesRecorded()
+    {
+        var f = new ExecutionPlannerFixture();
+        var kept = f.Method(3, "Kept");
+        var other = f.Method(4, "Other");
+        var set = new NetWasm.Compiler.Analysis.Activation.MarkedMethodDescriptorSet();
+        var descriptors = new NetWasm.Compiler.Analysis.Activation.MarkedMethodDescriptors(set);
+
+        Assert.False(descriptors.Contains(kept));
+        set.Add([kept]);
+        set.Add([kept]);
+
+        Assert.True(descriptors.Contains(kept));
+        Assert.False(descriptors.Contains(other));
+        Assert.Throws<ArgumentNullException>(() => descriptors.Contains(null!));
+    }
+
     [Fact]
     public void PlanRejectsNullDependenciesAndInputs()
     {
         var f = new ExecutionPlannerFixture();
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(null!, f, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, null!, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, null!, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, null!, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, null!, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, f, null!, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, f, f, null!, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, f, f, f, null!));
+        var none = NetWasm.Compiler.Analysis.Activation.NoMarkedMethodDescriptors.Instance;
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(null!, f, f, f, f, f, f, f, none));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, null!, f, f, f, f, f, f, none));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, null!, f, f, f, f, f, none));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, null!, f, f, f, f, none));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, null!, f, f, f, none));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, f, null!, f, f, none));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, f, f, null!, f, none));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, f, f, f, null!, none));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, f, f, f, f, null!));
         var planner = f.MemberPlanner();
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!, [], []));
         Assert.Throws<ArgumentNullException>(() => planner.Plan([], null!, []));

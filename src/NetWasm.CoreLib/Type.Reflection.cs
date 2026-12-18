@@ -100,7 +100,7 @@ public partial class Type : IReflect
         }
     }
     // NetWasm: binds the constructors Activator.CreateInstance reaches (MarkedConstructorBinding).
-    public static Binder DefaultBinder => System.Reflection.DefaultBinder.Instance;
+    public static Binder DefaultBinder => System.DefaultBinder.Instance;
 
     private static PlatformNotSupportedException UnsupportedTypeOwnerMetadata() => new(
         "Runtime type owner and attribute metadata is not available on NetWasm.");

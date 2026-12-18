@@ -37,6 +37,22 @@ internal sealed class AnnotatedActivationReducer(
     IMethodInstanceResolver methodInstances,
     IAttributeQueryBodyRewriter bodies) : IReachableProgramReducer
 {
+    private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
+    private readonly AnnotatedActivationPlaceholder _direct = direct ?? throw new ArgumentNullException(nameof(direct));
+    private readonly AnnotatedActivationPlaceholder _remaining = remaining ??
+        throw new ArgumentNullException(nameof(remaining));
+    private readonly MethodDefinitionModel _construction = construction ??
+        throw new ArgumentNullException(nameof(construction));
+    private readonly MethodInstanceModel _notAnnotated = notAnnotated ??
+        throw new ArgumentNullException(nameof(notAnnotated));
+    private readonly AnnotatedConstructorTypes _annotated = annotated ??
+        throw new ArgumentNullException(nameof(annotated));
+    private readonly ActivatorConstructionClassifier _constructions = constructions ??
+        throw new ArgumentNullException(nameof(constructions));
+    private readonly IMethodInstanceResolver _methodInstances = methodInstances ??
+        throw new ArgumentNullException(nameof(methodInstances));
+    private readonly IAttributeQueryBodyRewriter _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
+
     private readonly Dictionary<string, LoweredBody> _lowered = new(StringComparer.Ordinal);
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
@@ -57,8 +73,8 @@ internal sealed class AnnotatedActivationReducer(
             {
                 continue;
             }
-            cases ??= [.. annotated.Find(program)
-                .Where(type => Constructible(type.Type) && !constructions.IsOpenDefinition(type.Type)).Select(Classify)];
+            cases ??= [.. _annotated.Find(program)
+                .Where(type => Constructible(type.Type) && !_constructions.IsOpenDefinition(type.Type)).Select(Classify)];
             var key = string.Join(",", cases.Value.Select(type => type.Type.CanonicalName + (type.NonPublic ? "+" : "")));
             if (previous?.Cases == key)
             {
@@ -80,7 +96,7 @@ internal sealed class AnnotatedActivationReducer(
 
     private AnnotatedType Classify(AnnotatedConstructorType type)
     {
-        var (kind, constructor) = constructions.Classify(type.Type);
+        var (kind, constructor) = _constructions.Classify(type.Type);
         return new(type.Type, kind is ActivatorConstruction.Constructor or ActivatorConstruction.ZeroValue, constructor,
             type.NonPublic);
     }
@@ -96,13 +112,13 @@ internal sealed class AnnotatedActivationReducer(
             {
                 continue;
             }
-            var fragment = target == direct
+            var fragment = target == _direct
                 ? Direct([.. cases.Where(type => type.Direct)], nextLocal)
                 : Remaining([.. cases.Where(type => !type.Direct)], nextLocal);
             replacements.Add(instruction.Offset, fragment);
             nextLocal += fragment.LocalTypes.Length;
         }
-        return bodies.Rewrite(body, replacements.ToImmutable()) with { OptimizesAgain = true };
+        return _bodies.Rewrite(body, replacements.ToImmutable()) with { OptimizesAgain = true };
     }
 
     // type -> object: each case compares the Type with its type's static Type object by reference (no allocation, no
@@ -131,7 +147,7 @@ internal sealed class AnnotatedActivationReducer(
             fragment.Exit(toNext);
         }
         fragment.Emit(CilOperation.LoadLocal, new CilOperand.Index(type));
-        return fragment.Build(direct.ArgumentTypes);
+        return fragment.Build(_direct.ArgumentTypes);
     }
 
     // type, nonPublic -> object: each case calls its type's construction; no match throws. A type no annotation marked
@@ -159,20 +175,20 @@ internal sealed class AnnotatedActivationReducer(
             fragment.Exit(toNext);
         }
         fragment.Emit(CilOperation.LoadLocal, new CilOperand.Index(type));
-        fragment.Emit(CilOperation.Call, new CilOperand.MethodInstance(notAnnotated));
+        fragment.Emit(CilOperation.Call, new CilOperand.MethodInstance(_notAnnotated));
         fragment.Emit(CilOperation.Throw, new CilOperand.None());
-        return fragment.Build(remaining.ArgumentTypes);
+        return fragment.Build(_remaining.ArgumentTypes);
     }
 
     // CreateAnnotatedInstance<T>(bool) for one type.
-    private MethodInstanceModel Construction(CliTypeIdentity type) => methodInstances.ResolveMethodInstance(
-        construction.Key.Assembly, construction.Key.MetadataToken, construction.Name, 0, new CliGenericContext([], [type]));
+    private MethodInstanceModel Construction(CliTypeIdentity type) => _methodInstances.ResolveMethodInstance(
+        _construction.Key.Assembly, _construction.Key.MetadataToken, _construction.Name, 0, new CliGenericContext([], [type]));
 
     // The placeholder an instruction calls, if it calls one.
     private AnnotatedActivationPlaceholder? Placeholder(CilInstruction instruction) =>
-        AnnotatedActivationApis.Called(calls, instruction) is not { } key ? null
-        : key == direct.Method ? direct
-        : key == remaining.Method ? remaining
+        AnnotatedActivationApis.Called(_calls, instruction) is not { } key ? null
+        : key == _direct.Method ? _direct
+        : key == _remaining.Method ? _remaining
         : null;
 
     // Whether a body still calls a placeholder.

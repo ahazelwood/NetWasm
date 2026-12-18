@@ -1,11 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// BindToMethod, FindMostSpecific, FindMostSpecificType and CanChangePrimitive from upstream's DefaultBinder.cs, and
 // CreateInstanceImpl, FilterApplyMethodBase and the argument checks of RuntimeType.CoreCLR.cs, MethodBaseInvoker.cs and
 // RuntimeType.CheckValue (dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce). NetWasm: the candidates are the
 // constructors the program's annotations mark (MarkedMembers), whose parameter facts come from their descriptors and
-// the compiler's tables instead of ParameterInfo; argument names and modifiers are not taken, as CreateInstance passes
-// none; and the chosen constructor runs through the compiler's member execution, which checks every argument's box.
+// the compiler's tables instead of ParameterInfo; the binder binds them as upstream's (DefaultBinder.cs); and the
+// chosen constructor runs through the compiler's member execution, which checks every argument's box.
 
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -15,13 +14,11 @@ namespace System.Reflection
     internal static class MarkedConstructorBinding
     {
         private const string MissingConstructor = "Constructor on type '{0}' not found.";
-        private const string MissingMember = "Member not found.";
         private const string ParameterCount = "Parameter count mismatch.";
         private const string CannotConvert = "Object of type '{0}' cannot be converted to type '{1}'.";
         private const string AbstractClass = "Cannot create an instance of {0} because it is an abstract class.";
         private const string MissingDefault = "Missing parameter does not have a default value.";
         private const string VarArgs = "Vararg calling convention not supported.";
-        private const string DownCast = "At least one element in the source array could not be cast down to the destination array type.";
 
         // RuntimeType.CreateInstanceImpl over the type's marked constructors. bindingAttr already has its lookup.
         internal static object? CreateInstance(Type type, BindingFlags bindingAttr, Binder? binder, object?[] args,
@@ -53,9 +50,7 @@ namespace System.Reflection
             object? state = null;
             try
             {
-                invokeMethod = binder is DefaultBinder
-                    ? Bind(bindingAttr, candidates, ref args)
-                    : binder.BindToMethod(bindingAttr, candidates, ref args, null, culture, null, out state);
+                invokeMethod = binder.BindToMethod(bindingAttr, candidates, ref args, null, culture, null, out state);
             }
             catch (MissingMethodException inner)
             {
@@ -135,7 +130,8 @@ namespace System.Reflection
             {
                 for (int i = 0; i < count; i++)
                 {
-                    if (argumentTypes[i] is Type t && !MatchesExactly(Parameter(method, i), t))
+                    // MatchesParameterTypeExactly: the parameter's own type, so a by-ref parameter's element type is not.
+                    if (argumentTypes[i] is Type t && t != Parameter(method, i))
                     {
                         return false;
                     }
@@ -144,238 +140,9 @@ namespace System.Reflection
             return true;
         }
 
-        private static bool MatchesExactly(Type parameter, Type argument) =>
-            parameter == argument || (parameter.IsByRef && parameter.GetElementType() == argument);
-
-        // DefaultBinder.BindToMethod without names or modifiers: the candidates that can take the arguments, the most
-        // specific of them, and the arguments as its parameters take them (a params array gathered, defaults filled).
-        internal static MethodBase Bind(BindingFlags bindingAttr, MethodBase[] match, ref object?[] args)
-        {
-            if (match is null || match.Length == 0)
-            {
-                throw new ArgumentException("Array may not be empty.", nameof(match));
-            }
-            MethodBase?[] candidates = (MethodBase[])match.Clone();
-            Type?[] paramArrayTypes = new Type?[candidates.Length];
-            Type?[] argTypes = new Type?[args.Length];
-            for (int i = 0; i < args.Length; i++)
-            {
-                argTypes[i] = args[i]?.GetType();
-            }
-            bool defaultValueBinding = (bindingAttr & BindingFlags.OptionalParamBinding) != 0;
-            int curIdx = 0;
-            for (int i = 0; i < candidates.Length; i++)
-            {
-                Type? paramArrayType = null;
-                MethodBase? candidate = candidates[i];
-                if (candidate is null)
-                {
-                    continue;
-                }
-                int count = Count(candidate);
-                int j;
-                if (count == 0)
-                {
-                    if (args.Length != 0)
-                    {
-                        continue;
-                    }
-                    candidates[curIdx++] = candidate;
-                    continue;
-                }
-                else if (count > args.Length)
-                {
-                    // Fewer arguments than parameters: the rest take their defaults, or the last is an empty params.
-                    for (j = args.Length; j < count - 1; j++)
-                    {
-                        if (MarkedMembers.DefaultValue(candidate, j) == DBNull.Value)
-                        {
-                            break;
-                        }
-                    }
-                    if (j != count - 1)
-                    {
-                        continue;
-                    }
-                    if (MarkedMembers.DefaultValue(candidate, j) == DBNull.Value)
-                    {
-                        if (!MarkedMembers.IsParamArray(candidate))
-                        {
-                            continue;
-                        }
-                        paramArrayType = Parameter(candidate, j).GetElementType();
-                    }
-                }
-                else if (count < args.Length)
-                {
-                    if (!MarkedMembers.IsParamArray(candidate))
-                    {
-                        continue;
-                    }
-                    paramArrayType = Parameter(candidate, count - 1).GetElementType();
-                }
-                else if (MarkedMembers.IsParamArray(candidate) &&
-                    !Parameter(candidate, count - 1).IsAssignableFrom(argTypes[count - 1]))
-                {
-                    paramArrayType = Parameter(candidate, count - 1).GetElementType();
-                }
-
-                int argsToCheck = paramArrayType != null ? count - 1 : args.Length;
-                for (j = 0; j < argsToCheck; j++)
-                {
-                    Type pCls = Parameter(candidate, j);
-                    if (pCls.IsByRef)
-                    {
-                        pCls = pCls.GetElementType()!;
-                    }
-                    if (pCls == argTypes[j] || (defaultValueBinding && args[j] == Type.Missing) || args[j] == null ||
-                        pCls == typeof(object))
-                    {
-                        continue;
-                    }
-                    if (pCls.IsPrimitive)
-                    {
-                        if (argTypes[j] == null || !CanChangePrimitive(argTypes[j], pCls))
-                        {
-                            break;
-                        }
-                    }
-                    else if (argTypes[j] != null && !pCls.IsAssignableFrom(argTypes[j]))
-                    {
-                        break;
-                    }
-                }
-                if (paramArrayType != null && j == count - 1)
-                {
-                    // The arguments past the fixed parameters each go into the params array.
-                    for (; j < args.Length; j++)
-                    {
-                        if (paramArrayType.IsPrimitive)
-                        {
-                            if (argTypes[j] == null || !CanChangePrimitive(argTypes[j], paramArrayType))
-                            {
-                                break;
-                            }
-                        }
-                        else if (argTypes[j] != null && !paramArrayType.IsAssignableFrom(argTypes[j]))
-                        {
-                            break;
-                        }
-                    }
-                }
-                if (j == args.Length)
-                {
-                    paramArrayTypes[curIdx] = paramArrayType;
-                    candidates[curIdx++] = candidate;
-                }
-            }
-            if (curIdx == 0)
-            {
-                throw new MissingMethodException(MissingMember);
-            }
-            int currentMin = 0;
-            bool ambig = false;
-            for (int i = 1; i < curIdx; i++)
-            {
-                // Two constructors of one type never share a signature, so the parameters decide.
-                int newMin = FindMostSpecific(candidates[currentMin]!, paramArrayTypes[currentMin],
-                    candidates[i]!, paramArrayTypes[i], argTypes, args);
-                if (newMin == 0)
-                {
-                    ambig = true;
-                }
-                else if (newMin == 2)
-                {
-                    currentMin = i;
-                    ambig = false;
-                }
-            }
-            if (ambig)
-            {
-                MethodBase found = candidates[currentMin]!;
-                throw new AmbiguousMatchException($"Ambiguous match found for '{found.DeclaringType} {Signature(found)}'.");
-            }
-            MethodBase chosen = candidates[currentMin]!;
-            args = Arrange(chosen, paramArrayTypes[currentMin], args);
-            return chosen;
-        }
-
-        // The arguments as the chosen method's parameters take them.
-        private static object?[] Arrange(MethodBase chosen, Type? paramArrayType, object?[] args)
-        {
-            int count = Count(chosen);
-            if (count == args.Length)
-            {
-                if (paramArrayType == null)
-                {
-                    return args;
-                }
-                object?[] objs = new object?[count];
-                Array.Copy(args, objs, count - 1);
-                objs[count - 1] = ParamArray(paramArrayType, args, count - 1, 1);
-                return objs;
-            }
-            if (count > args.Length)
-            {
-                object?[] objs = new object?[count];
-                int i;
-                for (i = 0; i < args.Length; i++)
-                {
-                    objs[i] = args[i];
-                }
-                for (; i < count - 1; i++)
-                {
-                    objs[i] = MarkedMembers.DefaultValue(chosen, i);
-                }
-                objs[i] = paramArrayType != null
-                    ? ParamArray(paramArrayType, args, args.Length, 0)
-                    : MarkedMembers.DefaultValue(chosen, i);
-                return objs;
-            }
-            object?[] gathered = new object?[count];
-            Array.Copy(args, gathered, count - 1);
-            gathered[count - 1] = CopiedParamArray(paramArrayType!, args, count - 1, args.Length - (count - 1));
-            return gathered;
-        }
-
-        // Array.CreateInstance(elementType, length) filled with args[start..], each widened as Array.SetValue does.
-        private static Array ParamArray(Type elementType, object?[] args, int start, int length)
-        {
-            Array array = Array.CreateInstance(elementType, length);
-            for (int i = 0; i < length; i++)
-            {
-                object? value = args[start + i];
-                if (value is not null && elementType.IsValueType && value.GetType() != elementType)
-                {
-                    value = Convert(value, elementType);
-                }
-                array.SetValue(value, i);
-            }
-            return array;
-        }
-
-        // Array.CreateInstance(elementType, length) filled by Array.Copy from args[start..], which upstream uses for two
-        // or more gathered arguments: it converts nothing, so a value of another type (a short for an int[]) or a null
-        // for a value type fails, where a single argument (SetValue) widens.
-        private static Array CopiedParamArray(Type elementType, object?[] args, int start, int length)
-        {
-            Array array = Array.CreateInstance(elementType, length);
-            for (int i = 0; i < length; i++)
-            {
-                object? value = args[start + i];
-                if (elementType.IsValueType ? value is null || value.GetType() != elementType
-                    : value is not null && !elementType.IsInstanceOfType(value))
-                {
-                    throw new InvalidCastException(DownCast);
-                }
-                array.SetValue(value, i);
-            }
-            return array;
-        }
-
         // ConstructorInfo.ToString: "Void .ctor(...)", each parameter type by its name when it is primitive or nested,
         // and by its full name otherwise (MethodBase.AppendParameters).
-        private static string Signature(MethodBase method)
+        internal static string Signature(MethodBase method)
         {
             int count = Count(method);
             string[] parameters = new string[count];
@@ -385,156 +152,6 @@ namespace System.Reflection
                 parameters[i] = parameter.IsPrimitive || parameter.IsNested ? parameter.Name : parameter.ToString();
             }
             return "Void .ctor(" + string.Join(", ", parameters) + ")";
-        }
-
-        private static int FindMostSpecific(MethodBase m1, Type? paramArrayType1, MethodBase m2, Type? paramArrayType2,
-            Type?[] types, object?[] args)
-        {
-            // A method using params is always less specific than one not using params.
-            if (paramArrayType1 != null && paramArrayType2 == null)
-            {
-                return 2;
-            }
-            if (paramArrayType2 != null && paramArrayType1 == null)
-            {
-                return 1;
-            }
-            int count1 = Count(m1);
-            int count2 = Count(m2);
-            bool p1Less = false;
-            bool p2Less = false;
-            for (int i = 0; i < types.Length; i++)
-            {
-                if (args[i] == Type.Missing)
-                {
-                    continue;
-                }
-                Type c1 = paramArrayType1 != null && i >= count1 - 1 ? paramArrayType1 : Parameter(m1, i);
-                Type c2 = paramArrayType2 != null && i >= count2 - 1 ? paramArrayType2 : Parameter(m2, i);
-                if (c1 == c2)
-                {
-                    continue;
-                }
-                switch (FindMostSpecificType(c1, c2, types[i]))
-                {
-                    case 0: return 0;
-                    case 1: p1Less = true; break;
-                    case 2: p2Less = true; break;
-                }
-            }
-            if (p1Less == p2Less)
-            {
-                // Neither is better on the parameters' types: the one with more parameters matched without params.
-                if (!p1Less)
-                {
-                    if (count1 > count2)
-                    {
-                        return 1;
-                    }
-                    if (count2 > count1)
-                    {
-                        return 2;
-                    }
-                }
-                return 0;
-            }
-            return p1Less ? 1 : 2;
-        }
-
-        private static int FindMostSpecificType(Type c1, Type c2, Type? t)
-        {
-            if (c1 == c2)
-            {
-                return 0;
-            }
-            if (c1 == t)
-            {
-                return 1;
-            }
-            if (c2 == t)
-            {
-                return 2;
-            }
-            if (c1.IsByRef || c2.IsByRef)
-            {
-                if (c1.IsByRef && c2.IsByRef)
-                {
-                    c1 = c1.GetElementType()!;
-                    c2 = c2.GetElementType()!;
-                }
-                else if (c1.IsByRef)
-                {
-                    if (c1.GetElementType() == c2)
-                    {
-                        return 2;
-                    }
-                    c1 = c1.GetElementType()!;
-                }
-                else
-                {
-                    if (c2.GetElementType() == c1)
-                    {
-                        return 1;
-                    }
-                    c2 = c2.GetElementType()!;
-                }
-            }
-            bool c1FromC2;
-            bool c2FromC1;
-            if (c1.IsPrimitive && c2.IsPrimitive)
-            {
-                c1FromC2 = CanChangePrimitive(c2, c1);
-                c2FromC1 = CanChangePrimitive(c1, c2);
-            }
-            else
-            {
-                c1FromC2 = c1.IsAssignableFrom(c2);
-                c2FromC1 = c2.IsAssignableFrom(c1);
-            }
-            if (c1FromC2 == c2FromC1)
-            {
-                return 0;
-            }
-            return c1FromC2 ? 2 : 1;
-        }
-
-        // DefaultBinder's widening table, by TypeCode (an enum's is its underlying type's): each source's targets.
-        internal static bool CanChangePrimitive(Type? source, Type? target)
-        {
-            if ((source == typeof(IntPtr) && target == typeof(IntPtr)) ||
-                (source == typeof(UIntPtr) && target == typeof(UIntPtr)))
-            {
-                return true;
-            }
-            int wider = Type.GetTypeCode(source) switch
-            {
-                TypeCode.Boolean => Bit(TypeCode.Boolean),
-                TypeCode.Char => Bit(TypeCode.Char) | Bit(TypeCode.UInt16) | Bit(TypeCode.UInt32) | Bit(TypeCode.Int32) |
-                    Bit(TypeCode.UInt64) | Bit(TypeCode.Int64) | Bit(TypeCode.Single) | Bit(TypeCode.Double),
-                TypeCode.SByte => Bit(TypeCode.SByte) | Bit(TypeCode.Int16) | Bit(TypeCode.Int32) | Bit(TypeCode.Int64) |
-                    Bit(TypeCode.Single) | Bit(TypeCode.Double),
-                TypeCode.Byte => Bit(TypeCode.Byte) | Bit(TypeCode.Char) | Bit(TypeCode.UInt16) | Bit(TypeCode.Int16) |
-                    Bit(TypeCode.UInt32) | Bit(TypeCode.Int32) | Bit(TypeCode.UInt64) | Bit(TypeCode.Int64) |
-                    Bit(TypeCode.Single) | Bit(TypeCode.Double),
-                TypeCode.Int16 => Bit(TypeCode.Int16) | Bit(TypeCode.Int32) | Bit(TypeCode.Int64) | Bit(TypeCode.Single) |
-                    Bit(TypeCode.Double),
-                TypeCode.UInt16 => Bit(TypeCode.UInt16) | Bit(TypeCode.UInt32) | Bit(TypeCode.Int32) |
-                    Bit(TypeCode.UInt64) | Bit(TypeCode.Int64) | Bit(TypeCode.Single) | Bit(TypeCode.Double),
-                TypeCode.Int32 => Bit(TypeCode.Int32) | Bit(TypeCode.Int64) | Bit(TypeCode.Single) | Bit(TypeCode.Double),
-                TypeCode.UInt32 => Bit(TypeCode.UInt32) | Bit(TypeCode.UInt64) | Bit(TypeCode.Int64) |
-                    Bit(TypeCode.Single) | Bit(TypeCode.Double),
-                TypeCode.Int64 => Bit(TypeCode.Int64) | Bit(TypeCode.Single) | Bit(TypeCode.Double),
-                TypeCode.UInt64 => Bit(TypeCode.UInt64) | Bit(TypeCode.Single) | Bit(TypeCode.Double),
-                TypeCode.Single => Bit(TypeCode.Single) | Bit(TypeCode.Double),
-                TypeCode.Double => Bit(TypeCode.Double),
-                TypeCode.Decimal => Bit(TypeCode.Decimal),
-                TypeCode.DateTime => Bit(TypeCode.DateTime),
-                TypeCode.String => Bit(TypeCode.String),
-                _ => 0,
-            };
-            return (wider & Bit(Type.GetTypeCode(target))) != 0;
-
-            static int Bit(TypeCode code) => 1 << (int)code;
         }
 
         // RuntimeConstructorInfo.Invoke: an abstract class is not constructed, the arguments are checked and converted
@@ -687,10 +304,16 @@ namespace System.Reflection
             TypeCode.Double => 0d,
             TypeCode.Decimal => 0m,
             TypeCode.DateTime => default(DateTime),
-            _ when type == typeof(nint) => (nint)0,
-            _ when type == typeof(nuint) => (nuint)0,
+            _ when PointerZero(type) is { } pointer => pointer,
             _ => MarkedMembers.Value(type, 0)!,
         };
+
+        // The comparisons with a typeof that Zero makes live here, outside the body the compiler rewrites (it calls a
+        // placeholder): a comparison folded in a rewritten body before the program first made the type would stay folded
+        // once a later round makes it (TypeSwitchFolder).
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static object? PointerZero(Type type) =>
+            type == typeof(nint) ? (nint)0 : type == typeof(nuint) ? (nuint)0 : null;
 
         // A method's parameter count and types: a descriptor's from its type ids, any other method's from its
         // ParameterInfo.
@@ -708,43 +331,5 @@ namespace System.Reflection
             RuntimeMethodInfo descriptor => Type.GetTypeFromSemanticId(((int*)descriptor.ParameterTypeIds)[index]),
             _ => method.GetParameters()[index].ParameterType,
         };
-    }
-
-    // Type.DefaultBinder. NetWasm: it binds the methods the program's annotations mark, from their descriptors; the
-    // members phase B adds (field and property binding, method selection by types) are not yet available.
-    internal sealed class DefaultBinder : Binder
-    {
-        internal static readonly DefaultBinder Instance = new();
-
-        public override MethodBase BindToMethod(BindingFlags bindingAttr, MethodBase[] match, ref object?[] args,
-            ParameterModifier[]? modifiers, CultureInfo? culture, string[]? names, out object? state)
-        {
-            state = null;
-            if (names is not null)
-            {
-                throw Unavailable();
-            }
-            args ??= [];
-            return MarkedConstructorBinding.Bind(bindingAttr, match, ref args);
-        }
-
-        public override FieldInfo BindToField(BindingFlags bindingAttr, FieldInfo[] match, object value,
-            CultureInfo? culture) => throw Unavailable();
-
-        public override object ChangeType(object value, Type type, CultureInfo? culture) =>
-            throw new NotSupportedException("ChangeType operation is not supported.");
-
-        public override void ReorderArgumentArray(ref object?[] args, object state)
-        {
-        }
-
-        public override MethodBase? SelectMethod(BindingFlags bindingAttr, MethodBase[] match, Type[] types,
-            ParameterModifier[]? modifiers) => throw Unavailable();
-
-        public override PropertyInfo? SelectProperty(BindingFlags bindingAttr, PropertyInfo[] match, Type? returnType,
-            Type[]? indexes, ParameterModifier[]? modifiers) => throw Unavailable();
-
-        private static PlatformNotSupportedException Unavailable() => new(
-            "Type.DefaultBinder binds the constructors Activator.CreateInstance reaches on NetWasm; binding by name, fields, properties and method selection by types are not available.");
     }
 }

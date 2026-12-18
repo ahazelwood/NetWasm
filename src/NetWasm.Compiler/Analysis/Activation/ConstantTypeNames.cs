@@ -23,7 +23,7 @@ internal sealed class ConstantTypeNames(
 {
     private readonly ImmutableDictionary<(string Assembly, string Name), TypeDefinitionModel> _types = Index(types);
 
-    public CliTypeIdentity? Resolve(string name, AssemblyIdentity caller)
+    internal CliTypeIdentity? Resolve(string name, AssemblyIdentity caller)
     {
         ArgumentNullException.ThrowIfNull(name);
         return TypeName.TryParse(name.AsSpan(), out var parsed) ? Resolve(parsed, caller) : null;

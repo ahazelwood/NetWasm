@@ -59,6 +59,18 @@ public sealed class AnnotatedActivationCompilationTests
         public class Element0 { }
         public class Element1 { }
         public class KeptInOuter { }
+        public class HelperNamed { }
+        public class HelperKinded { }
+        public class PickedA { }
+        public class PickedB { }
+        public class InHelperArray { }
+        public class FromVirtual { }
+        public class ByHandle { }
+        public class Looped { }
+        public class ThroughParameter { public ThroughParameter() { } }
+        public class ThroughConstant { public ThroughConstant() { } }
+
+        public class KindSource { public virtual Type Kind() => typeof(FromVirtual); }
 
         public static class Switch { public static bool On = true; }
 
@@ -281,10 +293,78 @@ public sealed class AnnotatedActivationCompilationTests
                         var outer = new object[] { types };
                         return (Activator.CreateInstance(types[0]) is KeptInOuter ? 0 : 1) + (outer.Length == 1 ? 0 : 1);
                     }
+                    // A helper's constant name reaches Type.GetType alike at every level: at O0 the call stays, at O3
+                    // the inliner has put the string in the caller.
+                    case 35:
+                        return Activator.CreateInstance(Type.GetType(HelperName())!) is HelperNamed ? 0 : 1;
+                    // A helper that returns a typeof through another helper.
+                    case 36:
+                        return Activator.CreateInstance(HelperKind()) is HelperKinded ? 0 : 1;
+                    // A helper whose name depends on its argument: both names are followed, so the one the call picks
+                    // is constructed whether or not a level folded the argument in.
+                    case 37:
+                        return (Activator.CreateInstance(Type.GetType(Picked(true))!) is PickedA ? 0 : 1) +
+                            (Activator.CreateInstance(Type.GetType(Picked(Switch.On))!) is PickedA ? 0 : 1);
+                    // NetWasm differs from desktop here, which constructs, as the trimmer does: an array lives in the
+                    // frame that allocates it, so the elements of one a helper returns are not followed. O3 inlines
+                    // the helper and its caller then holds the array, so the site is read as written, and every level
+                    // throws: no level answers where another cannot.
+                    case 38:
+                        return Expect<PlatformNotSupportedException>(() => Activator.CreateInstance(HelperKinds()[0]));
+                    // The same for a virtual helper called on an object of a known exact type: an override could
+                    // replace it, so its result is not followed, though an optimizer may devirtualize the call.
+                    case 39:
+                        return Expect<PlatformNotSupportedException>(() => Activator.CreateInstance(new KindSource().Kind()));
+                    // A recursive helper: no level follows it, so the type it names is not kept and Type.GetType finds
+                    // none, as on Native AOT, at every level; desktop constructs.
+                    case 40:
+                        return Expect<ArgumentNullException>(() => Activator.CreateInstance(Type.GetType(Looped(3))!));
+                    // A Type reaches CreateInstance through a helper's unannotated parameter. The trimmer follows no
+                    // parameter without an annotation, so every level throws, where desktop constructs: O3, which
+                    // inlines the helper and sees typeof in its caller, must not answer where O0 cannot.
+                    case 41:
+                        return Expect<PlatformNotSupportedException>(() => CreateThrough(typeof(ThroughParameter)));
+                    // The same through a helper no level inlines, which every call passes one typeof: O2, O3, Os and Oz
+                    // specialize the helper on that constant (constant argument reduction, a known-argument copy), so
+                    // its body then names the type. The site is read as written, a parameter, so every level throws.
+                    // Deliberate: the trimmer follows no parameter without an annotation.
+                    case 42:
+                        return Expect<PlatformNotSupportedException>(() => CreateKept(typeof(ThroughConstant)));
+                    // What the walk cannot name stays unnamed: an argument whose address is taken (input.ToString()),
+                    // a handle Type.GetTypeFromHandle gets from a call rather than a typeof, and a helper that only
+                    // throws, which returns nothing. NetWasm differs from desktop for the handle, as the trimmer does.
+                    case 43:
+                        return (input.ToString(System.Globalization.CultureInfo.InvariantCulture) == "43" ? 0 : 1) +
+                            Expect<PlatformNotSupportedException>(() =>
+                                Activator.CreateInstance(Type.GetTypeFromHandle(HandleOf())!)) +
+                            Expect<InvalidOperationException>(() => Activator.CreateInstance(Thrown()));
                     default:
                         return 99;
                 }
             }
+
+            private static string HelperName() => "Activation.HelperNamed";
+
+            private static Type HelperKind() => InnerKind();
+
+            private static Type InnerKind() => typeof(HelperKinded);
+
+            private static string Picked(bool first) => first ? "Activation.PickedA" : "Activation.PickedB";
+
+            private static Type[] HelperKinds() => new[] { typeof(InHelperArray) };
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static RuntimeTypeHandle HandleOf() => typeof(ByHandle).TypeHandle;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Type Thrown() => throw new InvalidOperationException();
+
+            private static string Looped(int count) => count > 0 ? Looped(count - 1) : "Activation.Looped";
+
+            private static object? CreateThrough(Type type) => Activator.CreateInstance(type);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static object? CreateKept(Type type) => Activator.CreateInstance(type);
 
             // A TargetInvocationException whose inner exception is TInner.
             private static int Wrapped<TInner>(Func<object?> action) where TInner : Exception
@@ -315,7 +395,7 @@ public sealed class AnnotatedActivationCompilationTests
         }
         """;
 
-    private const int LastCase = 34;
+    private const int LastCase = 43;
 
     public static TheoryData<WasmTarget, FinalWasmOptimization, int> Cases()
     {
@@ -323,13 +403,16 @@ public sealed class AnnotatedActivationCompilationTests
         // Every level a program ships at gives the same answers.
         foreach (var (target, optimization) in OptimizationLevels.Every)
         {
-            for (var input = 0; input <= LastCase; input++)
+            // Cases that call Type.GetType need the type names sidecar: ATypeNameAHelperGivesMarksItsType runs them.
+            foreach (var input in Enumerable.Range(0, LastCase + 1).Where(input => !NamedCases.Contains(input)))
             {
                 data.Add(target, optimization, input);
             }
         }
         return data;
     }
+
+    private static readonly int[] NamedCases = [35, 37, 40];
 
     [Theory]
     [MemberData(nameof(Cases))]
@@ -339,6 +422,30 @@ public sealed class AnnotatedActivationCompilationTests
         var (module, staticDataEnd, directory) = Compiled(target, optimization);
 
         Assert.Equal(0, ExecuteWithStandardWasiNode(module, directory, input, target, staticDataEnd));
+    }
+
+    // Type.GetType reads the names from the type symbols sidecar, which the platform world loads; the build followed the
+    // helper to its constant name, so the type was marked.
+    [Theory]
+    [InlineData(false, WasmTarget.Wasm32, 35)]
+    [InlineData(true, WasmTarget.Wasm64, 35)]
+    [InlineData(false, WasmTarget.Wasm32, 37)]
+    [InlineData(true, WasmTarget.Wasm64, 37)]
+    [InlineData(false, WasmTarget.Wasm32, 40)]
+    [InlineData(true, WasmTarget.Wasm64, 40)]
+    public void ATypeNameAHelperGivesMarksItsType(bool optimize, WasmTarget target, int input)
+    {
+        using var assets = TestAssets.Create();
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+        Assert.Equal(0, executor.Execute(new CompilationScenario(
+            $"AnnotatedActivation{optimize}{target}{input}", Source, "Activation.EntryPoint", optimize, target, input, [])
+        {
+            AllowUnsafe = true,
+            Exports = [new("run", "Activation.EntryPoint", "Run")],
+            WitPath = Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
+            WitWorld = "netwasm:platform/platform@1.0.0",
+            EmitTypeNames = true,
+        }));
     }
 
     // Pay to play: what CreateInstance(Type) costs follows the types the program passes to constructor annotations,
@@ -362,6 +469,41 @@ public sealed class AnnotatedActivationCompilationTests
         Assert.Contains(result.Program.ConstructedMethods.Values, method => method.Method.Definition.Name == "CreateAnnotated");
         Assert.Equal(0, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 0, WasmTarget.Wasm32,
             result.StaticDataEnd));
+    }
+
+    // A name reaches Type.GetType through a thousand helpers that no level inlines. The summary reads them from a stack,
+    // not by recursion, so there is no depth past which the name stops being followed, and no deep native stack. Each
+    // helper is read at most twice, so the work stays linear in the chain.
+    [Fact]
+    public void ANameThroughAThousandHelpersIsFollowed()
+    {
+        const int Depth = 1000;
+        using var assets = TestAssets.Create();
+        var helpers = string.Join("\n", Enumerable.Range(0, Depth).Select(index => index < Depth - 1
+            ? $"[MethodImpl(MethodImplOptions.NoInlining)] private static string H{index}() => H{index + 1}();"
+            : $"[MethodImpl(MethodImplOptions.NoInlining)] private static string H{index}() => \"Chained.Deep\";"));
+        var source = $$"""
+            using System;
+            using System.Runtime.CompilerServices;
+            namespace Chained;
+            public class Deep { }
+            public static class EntryPoint
+            {
+                {{helpers}}
+
+                public static int Run(int input) => Activator.CreateInstance(Type.GetType(H0())!) is Deep ? 0 : 1;
+            }
+            """;
+        // Type.GetType reads the type names sidecar, which the platform world loads.
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+        Assert.Equal(0, executor.Execute(new CompilationScenario(
+            "AnnotatedActivationChain", source, "Chained.EntryPoint", false, WasmTarget.Wasm32, 0, [])
+        {
+            Exports = [new("run", "Chained.EntryPoint", "Run")],
+            WitPath = Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
+            WitWorld = "netwasm:platform/platform@1.0.0",
+            EmitTypeNames = true,
+        }));
     }
 
     [Fact]

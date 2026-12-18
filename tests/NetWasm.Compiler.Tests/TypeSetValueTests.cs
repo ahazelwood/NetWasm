@@ -36,6 +36,20 @@ public sealed class TypeSetValueTests
         Assert.Empty(default(TypeSetValue).Types);
     }
 
+    // Two constant strings meet as both: Type.GetType then names every type either path could name, whichever one an
+    // optimization level would have folded the value to.
+    [Fact]
+    public void StringsUnite()
+    {
+        var joined = TypeSetValue.OfText("a").Join(TypeSetValue.OfText("b"));
+
+        Assert.Equal(TypeSetKind.String, joined.Kind);
+        Assert.True(joined.Texts.SetEquals(["a", "b"]));
+        Assert.Equal(joined, joined.Join(TypeSetValue.OfText("a")));
+        Assert.NotEqual(TypeSetValue.OfText("a"), joined);
+        Assert.Empty(default(TypeSetValue).Texts);
+    }
+
     [Fact]
     public void EqualityComparesEveryPart()
     {

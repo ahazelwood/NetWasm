@@ -20,5 +20,6 @@ internal static class OptimizationLevels
         (WasmTarget.Wasm32, FinalWasmOptimization.Os),
         (WasmTarget.Wasm32, FinalWasmOptimization.Oz),
         (WasmTarget.Wasm64, FinalWasmOptimization.O0),
+        (WasmTarget.Wasm64, FinalWasmOptimization.Oz),
     ];
 }

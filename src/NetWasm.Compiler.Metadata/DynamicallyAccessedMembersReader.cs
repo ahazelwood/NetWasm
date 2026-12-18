@@ -16,26 +16,49 @@ namespace NetWasm.Compiler.Metadata;
 // as the value its one constructor argument holds (0 where it states none), and the members [DynamicDependency] names.
 public interface IDynamicallyAccessedMembersReader
 {
+    int Read(AnnotationSite site);
+}
+
+// A declaration that can carry [DynamicallyAccessedMembers].
+public readonly record struct AnnotationSite(AnnotationSiteKind Kind, EntityKey Owner, int Index)
+{
     // A method definition's parameter, numbered from 0 as the signature lists them (an instance method's this is not
     // one).
-    int Parameter(EntityKey method, int parameter);
-
-    int Field(EntityKey field);
+    public static AnnotationSite Parameter(EntityKey method, int parameter) =>
+        new(AnnotationSiteKind.Parameter, method, parameter);
 
     // A method definition's return value ([return: DynamicallyAccessedMembers]).
-    int ReturnValue(EntityKey method);
+    public static AnnotationSite ReturnValue(EntityKey method) => new(AnnotationSiteKind.ReturnValue, method, 0);
+
+    public static AnnotationSite Field(EntityKey field) => new(AnnotationSiteKind.Field, field, 0);
 
     // A generic type's or method's definition's generic parameter, by position.
-    int GenericParameter(EntityKey owner, int index);
+    public static AnnotationSite GenericParameter(EntityKey owner, int index) =>
+        new(AnnotationSiteKind.GenericParameter, owner, index);
 
     // A type definition's own annotation, which every type deriving from or implementing it has.
-    int Type(EntityKey type);
+    public static AnnotationSite Type(EntityKey type) => new(AnnotationSiteKind.Type, type, 0);
+}
 
-    // Every type definition with an annotation of its own, in every assembly.
-    ImmutableArray<EntityKey> AnnotatedTypes();
+public enum AnnotationSiteKind
+{
+    Parameter,
+    ReturnValue,
+    Field,
+    GenericParameter,
+    Type,
+}
 
-    // A method's (or constructor's) [DynamicDependency] attributes.
-    ImmutableArray<DynamicDependency> DynamicDependencies(EntityKey method);
+// Every type definition with an annotation of its own, in every assembly.
+public interface IAnnotatedTypeFinder
+{
+    ImmutableArray<EntityKey> Find();
+}
+
+// A method's (or constructor's) [DynamicDependency] attributes.
+public interface IDynamicDependencyReader
+{
+    ImmutableArray<DynamicDependency> Read(EntityKey method);
 }
 
 // One [DynamicDependency]: the member it names by signature ("#ctor(System.Int32)", "Name"), or the kinds of member, and
@@ -51,8 +74,29 @@ public interface IDynamicallyAccessedMembersReaderFactory
 public sealed class DynamicallyAccessedMembersReaderFactory : IDynamicallyAccessedMembersReaderFactory
 {
     public IDynamicallyAccessedMembersReader Create(MetadataCompilationSnapshot metadata) =>
-        new DynamicallyAccessedMembersReader(
-            metadata.Assemblies.ToImmutableDictionary(assembly => assembly.Identity, assembly => assembly.Metadata));
+        new DynamicallyAccessedMembersReader(AccessedMembersAttributes.Sources(metadata));
+}
+
+public interface IAnnotatedTypeFinderFactory
+{
+    IAnnotatedTypeFinder Create(MetadataCompilationSnapshot metadata);
+}
+
+public sealed class AnnotatedTypeFinderFactory : IAnnotatedTypeFinderFactory
+{
+    public IAnnotatedTypeFinder Create(MetadataCompilationSnapshot metadata) =>
+        new AnnotatedTypeFinder(AccessedMembersAttributes.Sources(metadata));
+}
+
+public interface IDynamicDependencyReaderFactory
+{
+    IDynamicDependencyReader Create(MetadataCompilationSnapshot metadata);
+}
+
+public sealed class DynamicDependencyReaderFactory : IDynamicDependencyReaderFactory
+{
+    public IDynamicDependencyReader Create(MetadataCompilationSnapshot metadata) =>
+        new DynamicDependencyReader(AccessedMembersAttributes.Sources(metadata));
 }
 
 // Reads each declaration once. The attributes are matched by their namespace and name, wherever they are defined:
@@ -63,50 +107,50 @@ public sealed class DynamicallyAccessedMembersReaderFactory : IDynamicallyAccess
 internal sealed class DynamicallyAccessedMembersReader(
     ImmutableDictionary<AssemblyIdentity, MetadataAssemblySnapshot> sources) : IDynamicallyAccessedMembersReader
 {
-    private const string Namespace = "System.Diagnostics.CodeAnalysis";
-    private const string Name = "DynamicallyAccessedMembersAttribute";
-    private const string DependencyName = "DynamicDependencyAttribute";
+    private readonly ImmutableDictionary<AssemblyIdentity, MetadataAssemblySnapshot> _sources = sources ??
+        throw new ArgumentNullException(nameof(sources));
 
     // Each method's return value (at 0) and parameters (from 1).
     private readonly ConcurrentDictionary<EntityKey, ImmutableArray<int>> _parameters = new();
-    private readonly ConcurrentDictionary<EntityKey, ImmutableArray<DynamicDependency>> _dependencies = new();
-    private ImmutableArray<EntityKey>? _annotatedTypes;
 
-    public int Parameter(EntityKey method, int parameter)
+    public int Read(AnnotationSite site) => site.Kind switch
     {
-        var flags = _parameters.GetOrAdd(method, Read);
+        AnnotationSiteKind.Parameter => Parameter(site.Owner, site.Index),
+        AnnotationSiteKind.ReturnValue => ReturnValue(site.Owner),
+        AnnotationSiteKind.Field => Field(site.Owner),
+        AnnotationSiteKind.GenericParameter => GenericParameter(site.Owner, site.Index),
+        _ => Type(site.Owner),
+    };
+
+    private int Parameter(EntityKey method, int parameter)
+    {
+        var flags = _parameters.GetOrAdd(method, ReadParameters);
         return parameter + 1 < flags.Length ? flags[parameter + 1] : 0;
     }
 
-    public int ReturnValue(EntityKey method)
+    private int ReturnValue(EntityKey method)
     {
-        var flags = _parameters.GetOrAdd(method, Read);
+        var flags = _parameters.GetOrAdd(method, ReadParameters);
         return flags.IsEmpty ? 0 : flags[0];
     }
 
-    public int Field(EntityKey field)
+    private int Field(EntityKey field)
     {
-        var reader = sources[field.Assembly].Reader;
+        var reader = _sources[field.Assembly].Reader;
         var definition = reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.Handle(field.MetadataToken));
-        return Flags(reader, definition.GetCustomAttributes());
+        return AccessedMembersAttributes.Flags(reader, definition.GetCustomAttributes());
     }
 
-    public int Type(EntityKey type)
+    private int Type(EntityKey type)
     {
-        var reader = sources[type.Assembly].Reader;
-        return Flags(reader, reader.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(type.MetadataToken))
-            .GetCustomAttributes());
+        var reader = _sources[type.Assembly].Reader;
+        return AccessedMembersAttributes.Flags(reader,
+            reader.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(type.MetadataToken)).GetCustomAttributes());
     }
 
-    public ImmutableArray<EntityKey> AnnotatedTypes() => _annotatedTypes ??= [.. sources
-        .OrderBy(source => source.Key.Name, StringComparer.Ordinal)
-        .SelectMany(source => source.Value.Reader.TypeDefinitions
-            .Where(handle => Flags(source.Value.Reader, source.Value.Reader.GetTypeDefinition(handle).GetCustomAttributes()) != 0)
-            .Select(handle => new EntityKey(source.Key, MetadataTokens.GetToken(handle))))];
-
-    public int GenericParameter(EntityKey owner, int index)
+    private int GenericParameter(EntityKey owner, int index)
     {
-        var reader = sources[owner.Assembly].Reader;
+        var reader = _sources[owner.Assembly].Reader;
         var handle = MetadataTokens.EntityHandle(owner.MetadataToken);
         var parameters = handle.Kind switch
         {
@@ -115,23 +159,20 @@ internal sealed class DynamicallyAccessedMembersReader(
             _ => default,
         };
         return index < parameters.Count
-            ? Flags(reader, reader.GetGenericParameter(parameters[index]).GetCustomAttributes())
+            ? AccessedMembersAttributes.Flags(reader, reader.GetGenericParameter(parameters[index]).GetCustomAttributes())
             : 0;
     }
-
-    public ImmutableArray<DynamicDependency> DynamicDependencies(EntityKey method) =>
-        _dependencies.GetOrAdd(method, ReadDependencies);
 
     // The return value's and every parameter's flags, by sequence: one without a Param row, or without the attribute,
     // has 0. A method the runtime provides (a multidimensional array's accessors, a runtime-async resumer) has no
     // definition row, and no annotations.
-    private ImmutableArray<int> Read(EntityKey method)
+    private ImmutableArray<int> ReadParameters(EntityKey method)
     {
-        if (!IsMethodDefinition(method))
+        if (!AccessedMembersAttributes.IsMethodDefinition(method))
         {
             return [];
         }
-        var reader = sources[method.Assembly].Reader;
+        var reader = _sources[method.Assembly].Reader;
         var definition = reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
         var signature = reader.GetBlobReader(definition.Signature);
         if (signature.ReadSignatureHeader().IsGeneric)
@@ -145,52 +186,56 @@ internal sealed class DynamicallyAccessedMembersReader(
             // Sequence 0 is the return value; a parameter's is its position from 1.
             if (parameter.SequenceNumber < flags.Length)
             {
-                flags[parameter.SequenceNumber] = Flags(reader, parameter.GetCustomAttributes());
+                flags[parameter.SequenceNumber] = AccessedMembersAttributes.Flags(reader, parameter.GetCustomAttributes());
             }
         }
         return [.. flags];
     }
+}
 
-    private static bool IsMethodDefinition(EntityKey method) =>
-        (method.MetadataToken & unchecked((int)0xFF000000)) == 0x06000000;
+// Each assembly's type definitions with an annotation of their own, read once, ordered by assembly name.
+internal sealed class AnnotatedTypeFinder(ImmutableDictionary<AssemblyIdentity, MetadataAssemblySnapshot> sources)
+    : IAnnotatedTypeFinder
+{
+    private readonly ImmutableDictionary<AssemblyIdentity, MetadataAssemblySnapshot> _sources = sources ??
+        throw new ArgumentNullException(nameof(sources));
 
-    private static int Flags(MetadataReader reader, CustomAttributeHandleCollection attributes)
-    {
-        foreach (var handle in attributes)
-        {
-            var attribute = reader.GetCustomAttribute(handle);
-            if (!AttributeName.Is(reader, attribute.Constructor, Namespace, Name))
-            {
-                continue;
-            }
-            // The blob is the prolog (0x0001), the one fixed argument (the enum's 32-bit value) and no named arguments.
-            var value = reader.GetBlobReader(attribute.Value);
-            if (value.Length != 8 || value.ReadUInt16() != 1)
-            {
-                return 0;
-            }
-            var members = value.ReadInt32();
-            return value.ReadUInt16() == 0 ? members : 0;
-        }
-        return 0;
-    }
+    private ImmutableArray<EntityKey>? _annotatedTypes;
+
+    public ImmutableArray<EntityKey> Find() => _annotatedTypes ??= [.. _sources
+        .OrderBy(source => source.Key.Name, StringComparer.Ordinal)
+        .SelectMany(source => source.Value.Reader.TypeDefinitions
+            .Where(handle => AccessedMembersAttributes.Flags(source.Value.Reader,
+                source.Value.Reader.GetTypeDefinition(handle).GetCustomAttributes()) != 0)
+            .Select(handle => new EntityKey(source.Key, MetadataTokens.GetToken(handle))))];
+}
+
+internal sealed class DynamicDependencyReader(ImmutableDictionary<AssemblyIdentity, MetadataAssemblySnapshot> sources)
+    : IDynamicDependencyReader
+{
+    private readonly ImmutableDictionary<AssemblyIdentity, MetadataAssemblySnapshot> _sources = sources ??
+        throw new ArgumentNullException(nameof(sources));
+
+    private readonly ConcurrentDictionary<EntityKey, ImmutableArray<DynamicDependency>> _dependencies = new();
+
+    public ImmutableArray<DynamicDependency> Read(EntityKey method) => _dependencies.GetOrAdd(method, ReadDependencies);
 
     // Each [DynamicDependency] of one of its five constructors: (signature), (signature, Type), (signature, typeName,
     // assemblyName), (memberTypes, Type) and (memberTypes, typeName, assemblyName). A typeof is written as its
     // assembly-qualified name. An attribute of any other shape names nothing.
     private ImmutableArray<DynamicDependency> ReadDependencies(EntityKey method)
     {
-        if (!IsMethodDefinition(method))
+        if (!AccessedMembersAttributes.IsMethodDefinition(method))
         {
             return [];
         }
-        var reader = sources[method.Assembly].Reader;
+        var reader = _sources[method.Assembly].Reader;
         var definition = reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
         var found = ImmutableArray.CreateBuilder<DynamicDependency>();
         foreach (var handle in definition.GetCustomAttributes())
         {
             var attribute = reader.GetCustomAttribute(handle);
-            if (!AttributeName.Is(reader, attribute.Constructor, Namespace, DependencyName))
+            if (!AttributeName.Is(reader, attribute.Constructor, AccessedMembersAttributes.Namespace, AccessedMembersAttributes.DependencyName))
             {
                 continue;
             }
@@ -282,5 +327,41 @@ internal sealed class DynamicallyAccessedMembersReader(
         String,
         Type,
         Members,
+    }
+}
+
+// What the three readers share: the attributes' names, the assemblies they read, and the one way an annotation's blob is
+// read.
+internal static class AccessedMembersAttributes
+{
+    internal const string Namespace = "System.Diagnostics.CodeAnalysis";
+    internal const string Name = "DynamicallyAccessedMembersAttribute";
+    internal const string DependencyName = "DynamicDependencyAttribute";
+
+    internal static ImmutableDictionary<AssemblyIdentity, MetadataAssemblySnapshot> Sources(MetadataCompilationSnapshot metadata) =>
+        metadata.Assemblies.ToImmutableDictionary(assembly => assembly.Identity, assembly => assembly.Metadata);
+
+    internal static bool IsMethodDefinition(EntityKey method) =>
+        (method.MetadataToken & unchecked((int)0xFF000000)) == 0x06000000;
+
+    internal static int Flags(MetadataReader reader, CustomAttributeHandleCollection attributes)
+    {
+        foreach (var handle in attributes)
+        {
+            var attribute = reader.GetCustomAttribute(handle);
+            if (!AttributeName.Is(reader, attribute.Constructor, Namespace, Name))
+            {
+                continue;
+            }
+            // The blob is the prolog (0x0001), the one fixed argument (the enum's 32-bit value) and no named arguments.
+            var value = reader.GetBlobReader(attribute.Value);
+            if (value.Length != 8 || value.ReadUInt16() != 1)
+            {
+                return 0;
+            }
+            var members = value.ReadInt32();
+            return value.ReadUInt16() == 0 ? members : 0;
+        }
+        return 0;
     }
 }

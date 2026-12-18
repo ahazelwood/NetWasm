@@ -191,6 +191,59 @@ public sealed class ManagedMethodInlinerTests
         Assert.Equal(["Earlier", "Nested", callee.CanonicalName], result.InlinedMethods.Order(StringComparer.Ordinal));
     }
 
+    // The inlined body records the instances it copied in, with those the callee's and the caller's bodies had recorded,
+    // so the analyses that read a site in the IL that wrote it read the copied methods too (IOriginalBodyReader). The
+    // caller's own earlier copy keeps its instance when the callee had copied in the same method.
+    [Fact]
+    public void InliningRecordsTheInstancesItCopiesIn()
+    {
+        var caller = Method("Caller", MethodSignatureModel.Create(CliValueKind.Void), 1);
+        var callee = Method("Leaf", MethodSignatureModel.Create(Void, Int32Reference, Int32), 2);
+        var nested = Method("Nested", MethodSignatureModel.Create(CliValueKind.Void), 3);
+        var earlier = Method("Earlier", MethodSignatureModel.Create(CliValueKind.Void), 4);
+        var earlierAgain = Method("Earlier", MethodSignatureModel.Create(CliValueKind.Void), 5);
+        var calleeBody = Body(
+            callee.Definition,
+            [
+                new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(1, 2, CilOperation.LoadArgument, new CilOperand.Index(1)),
+                new(2, 3, CilOperation.StoreObject, new CilOperand.TypeIdentity(Int32)),
+                new(3, 4, CilOperation.Return, new CilOperand.None()),
+            ]) with
+        {
+            InlinedInstances = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
+                [KeyValuePair.Create("Nested", nested), KeyValuePair.Create("Earlier", earlierAgain)]),
+        };
+        var call = new CilInstruction(2, 3, CilOperation.Call, new CilOperand.MethodInstance(callee));
+        var callerBody = Body(
+            caller.Definition,
+            [
+                new(0, 1, CilOperation.LoadArgumentAddress, new CilOperand.Index(0)),
+                new(1, 2, CilOperation.LoadInt32, new CilOperand.ConstantI4(7)),
+                call,
+                new(3, 4, CilOperation.Return, new CilOperand.None()),
+            ]) with
+        {
+            InlinedInstances = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
+                [KeyValuePair.Create("Earlier", earlier)]),
+        };
+
+        var result = Inline(Create(call, callee, calleeBody), caller, callerBody);
+
+        Assert.Equal(["Earlier", "Nested", callee.CanonicalName], result.InlinedInstances.Keys.Order(StringComparer.Ordinal));
+        Assert.Same(earlier, result.InlinedInstances["Earlier"]);
+        Assert.Same(nested, result.InlinedInstances["Nested"]);
+        Assert.Same(callee, result.InlinedInstances[callee.CanonicalName]);
+    }
+
+    // A body the inliner leaves as it was records nothing.
+    [Fact]
+    public void ABodyWithNothingInlinedRecordsNoInstances()
+    {
+        Assert.Empty(new CilMethodBody(Method("Alone", MethodSignatureModel.Create(CliValueKind.Void), 6).Definition, 0, [],
+            [new(0, 1, CilOperation.Return, new CilOperand.None())]).InlinedInstances);
+    }
+
     [Fact]
     public void CapturesInstanceReceiverBeforeExplicitArguments()
     {

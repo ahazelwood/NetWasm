@@ -14,7 +14,10 @@ using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.Activation;
 
-// Strategy: the types a program passes where .NET's trimming annotations ask for constructors. A site is an argument
+// Strategy: the types a program passes where .NET's trimming annotations ask for constructors. Every site is read in
+// the IL that wrote it (IOriginalBodyReader), in the program's reached methods and the methods their bodies copied in
+// (IAsWrittenMethodFinder), so the types found are the same at every optimization level: a Type parameter an O3 caller
+// inlined, or a helper constant argument reduction specialized, still passes a parameter, which adds nothing. A site is an argument
 // for a parameter, or a value stored to a field, that [DynamicallyAccessedMembers] marks with PublicParameterlessConstructor,
 // PublicConstructors, NonPublicConstructors or All; the types are every one the value can be (TypeSetFlow): a typeof,
 // also after a generic method or type is specialized for its arguments, either arm of a conditional, a local assigned
@@ -31,17 +34,17 @@ namespace NetWasm.Compiler.Analysis.Activation;
 internal sealed class AnnotatedConstructorTypes(
     ICalledMethodResolver calls,
     IDynamicallyAccessedMembersReader annotations,
-    IControlFlowGraphBuilder graphs,
-    ITypedStackValidator stacks,
+    IOriginalBodyReader originals,
+    IAsWrittenMethodFinder written,
     ITypeOperandResolver typeOperands,
     AnnotationSources sources)
 {
     private const int Constructors = AnnotatedConstructorType.PublicParameterlessConstructor |
         AnnotatedConstructorType.NonPublicConstructors;
 
-    // Each body's types, by method, while the program carries the same body.
-    private readonly ConcurrentDictionary<string, (CilMethodBody Body, int Fields,
-        ImmutableArray<AnnotatedConstructorType> Types)> _found = new(StringComparer.Ordinal);
+    // Each method's types as written, by method, while the static fields hold what they held: its IL never changes.
+    private readonly ConcurrentDictionary<string, (int Fields, ImmutableArray<AnnotatedConstructorType> Types)> _found =
+        new(StringComparer.Ordinal);
 
     // What the program stores to its static fields, which a load of one reads.
     private readonly StaticTypeFields _fields = new();
@@ -51,7 +54,7 @@ internal sealed class AnnotatedConstructorTypes(
     // set only grows, which also ends the reduction.
     private readonly Dictionary<CliTypeIdentity, AnnotatedConstructorType> _types = [];
 
-    public ImmutableArray<AnnotatedConstructorType> Find(ReachableProgram program)
+    internal ImmutableArray<AnnotatedConstructorType> Find(ReachableProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
         lock (_types)
@@ -62,8 +65,16 @@ internal sealed class AnnotatedConstructorTypes(
 
     private ImmutableArray<AnnotatedConstructorType> Grow(ReachableProgram program)
     {
-        var methods = program.Methods.Values.Concat(program.ConstructedMethods.Values).ToArray();
-        var flow = new TypeSetFlow(calls, typeOperands, _fields, sources.Names);
+        var reached = program.Methods.Values.Concat(program.ConstructedMethods.Values).ToArray();
+        var bodies = reached.SelectMany(written.Find)
+            .DistinctBy(method => method.CanonicalName, StringComparer.Ordinal)
+            .Select(method => (Method: method, Body: originals.Read(method)))
+            .Where(method => method.Body is not null)
+            .Select(method => (method.Method, Body: method.Body!))
+            .ToArray();
+        // A call's result is read through its callee's body as written, so the types found do not depend on whether an
+        // optimization level folded or inlined the call (TypeSetFlow.Summary).
+        var flow = new TypeSetFlow(calls, typeOperands, _fields, sources.Names, originals.Read);
         // The static fields first: a store can read another field, so until no store adds a type. Only a method that
         // names a type can store one; a field written only elsewhere holds what the walk cannot name there, and a type
         // passed that way was not marked, as the trimmer reports it.
@@ -71,27 +82,25 @@ internal sealed class AnnotatedConstructorTypes(
         do
         {
             version = _fields.Version;
-            foreach (var method in methods.Where(method => StoresTypes(method.Body)))
+            foreach (var (_, body) in bodies.Where(method => StoresTypes(method.Body.Graph.MethodBody)))
             {
-                foreach (var (field, value) in flow.StaticStores(stacks.Validate(graphs.Build(method.Body))))
+                foreach (var (field, value) in flow.StaticStores(body))
                 {
                     _fields.Store(field, value);
                 }
             }
         }
         while (version != _fields.Version);
-        foreach (var method in methods)
+        foreach (var (method, body) in bodies)
         {
-            var name = method.Method.CanonicalName;
-            if (!_found.TryGetValue(name, out var found) || !ReferenceEquals(found.Body, method.Body) ||
-                found.Fields != _fields.Version)
+            if (!_found.TryGetValue(method.CanonicalName, out var found) || found.Fields != _fields.Version)
             {
-                found = (method.Body, _fields.Version, Read(flow, method.Body));
-                _found[name] = found;
+                found = (_fields.Version, Read(flow, method, body));
+                _found[method.CanonicalName] = found;
             }
             Add(found.Types);
         }
-        Add(sources.Find(program, methods.Select(method => method.Method)));
+        Add(sources.Find(program, reached.Select(method => method.Method)));
         return [.. _types.Values.OrderBy(type => type.Type.CanonicalName, StringComparer.Ordinal)];
     }
 
@@ -108,19 +117,20 @@ internal sealed class AnnotatedConstructorTypes(
         body.Instructions.Any(instruction => instruction.Operation is CilOperation.LoadTypeToken or
             CilOperation.LoadStaticField or CilOperation.LoadString);
 
-    private ImmutableArray<AnnotatedConstructorType> Read(TypeSetFlow flow, CilMethodBody body)
+    private ImmutableArray<AnnotatedConstructorType> Read(TypeSetFlow flow, MethodInstanceModel method,
+        ValidatedControlFlowGraph body)
     {
         var sites = new List<(int Offset, int Depth, int Members)>();
-        foreach (var instruction in body.Instructions)
+        foreach (var instruction in body.Graph.MethodBody.Instructions)
         {
-            sites.AddRange(Sites(instruction, body.MethodInstance)
+            sites.AddRange(Sites(instruction, method)
                 .Select(site => (instruction.Offset, site.Depth, site.Members)));
         }
         if (sites.Count == 0)
         {
             return [];
         }
-        var values = flow.Analyze(stacks.Validate(graphs.Build(body)));
+        var values = flow.Analyze(body);
         var found = ImmutableArray.CreateBuilder<AnnotatedConstructorType>();
         foreach (var (offset, depth, members) in sites)
         {
@@ -135,7 +145,7 @@ internal sealed class AnnotatedConstructorTypes(
 
     // The annotated values an instruction consumes, each as its depth from the top of the stack it reads (1 is the top),
     // with the members its annotation asks for.
-    private IEnumerable<(int Depth, int Members)> Sites(CilInstruction instruction, MethodInstanceModel? owner)
+    private IEnumerable<(int Depth, int Members)> Sites(CilInstruction instruction, MethodInstanceModel owner)
     {
         switch (instruction.Operation)
         {
@@ -144,7 +154,7 @@ internal sealed class AnnotatedConstructorTypes(
                 var count = method.Signature.ParameterSignatureTypes.Length;
                 for (var parameter = 0; parameter < count; parameter++)
                 {
-                    var members = annotations.Parameter(method.Definition.Key, parameter);
+                    var members = annotations.Read(AnnotationSite.Parameter(method.Definition.Key, parameter));
                     if ((members & Constructors) != 0)
                     {
                         yield return (count - parameter, members);
@@ -152,11 +162,11 @@ internal sealed class AnnotatedConstructorTypes(
                 }
                 break;
             case CilOperation.StoreField or CilOperation.StoreStaticField
-                when annotations.Field(FieldKey(instruction.Operand)) is var stored && (stored & Constructors) != 0:
+                when annotations.Read(AnnotationSite.Field(FieldKey(instruction.Operand))) is var stored && (stored & Constructors) != 0:
                 yield return (1, stored);
                 break;
-            case CilOperation.Return when owner is not null && owner.Signature.ReturnType != CliValueKind.Void &&
-                annotations.ReturnValue(owner.Definition.Key) is var returned && (returned & Constructors) != 0:
+            case CilOperation.Return when owner.Signature.ReturnType != CliValueKind.Void &&
+                annotations.Read(AnnotationSite.ReturnValue(owner.Definition.Key)) is var returned && (returned & Constructors) != 0:
                 yield return (1, returned);
                 break;
         }

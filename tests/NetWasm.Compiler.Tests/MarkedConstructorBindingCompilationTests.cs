@@ -47,6 +47,7 @@ public sealed class MarkedConstructorBindingCompilationTests
         public class Bool : IV { public object? V { get; set; } public Bool(bool v) => V = v; }
         public class NullableP : IV { public object? V { get; set; } public NullableP(int? v) => V = v; }
         public class ParamsInt : IV { public object? V { get; set; } public ParamsInt(params int[] v) => V = v; }
+        public class ParamsNullable : IV { public object? V { get; set; } public ParamsNullable(params int?[] v) => V = v; }
         public class ParamsObj : IV { public object? V { get; set; } public ParamsObj(params object?[]? v) => V = v; }
         public class LeadParams : IV { public object? V { get; set; } public LeadParams(string s, params object[] rest) => V = s + ":" + rest.Length; }
         public class StrUri : IV { public object? V { get; set; } public StrUri(string s) => V = "string"; public StrUri(Link u) => V = "uri"; }
@@ -212,6 +213,9 @@ public sealed class MarkedConstructorBindingCompilationTests
                 P("p16 onlyparams 1arg", () => C(typeof(OnlyParams)));
                 P("p17 onlyparams empty arr", () => C(typeof(OnlyParams), Array.Empty<object>()));
                 P("p18 onlyparams null args", () => C(typeof(OnlyParams), (object?[]?)null));
+                P("p19 params one short", () => C(typeof(ParamsInt), (short)3));
+                P("p20 params int? 1,2", () => C(typeof(ParamsNullable), 1, 2));
+                P("p21 params int? 1,null", () => C(typeof(ParamsNullable), 1, null));
                 P("a01 str/uri null", () => C(typeof(StrUri), new object?[] { null }));
                 P("a02 str/obj null", () => C(typeof(StrObj), new object?[] { null }));
                 P("a03 str/obj str", () => C(typeof(StrObj), "s"));
@@ -276,6 +280,7 @@ public sealed class MarkedConstructorBindingCompilationTests
                 P("x21 exact int<-null", () => F(typeof(I1), Def | BindingFlags.ExactBinding, new object?[] { null }));
                 P("x22 default binder", () => Activator.CreateInstance(typeof(I1), Def, Type.DefaultBinder, new object[] { 1 }, null));
                 P("x23 two ints", () => C(typeof(TwoInts), 1, (byte)2));
+                P("x24 exact byref<-int", () => F(typeof(ByRef), Def | BindingFlags.ExactBinding, 1));
                 P("b01 custom binder", () => Activator.CreateInstance(typeof(I1), Def, new FirstBinder(), new object[] { 1 }, null));
                 P("b02 custom binder null", () => Activator.CreateInstance(typeof(I1), Def, new FirstBinder { Mode = 1 }, new object[] { 1 }, null));
                 P("b03 custom binder wrong arg", () => Activator.CreateInstance(typeof(I1), Def, new FirstBinder(), new object[] { "s" }, null));
@@ -480,6 +485,9 @@ public sealed class MarkedConstructorBindingCompilationTests
         "p16 onlyparams 1arg = ok OnlyParams V=String:params0",
         "p17 onlyparams empty arr = ok OnlyParams V=String:params0",
         "p18 onlyparams null args = ok OnlyParams V=String:params0",
+        "p19 params one short = ok ParamsInt V=Int32[][Int32:3]",
+        "p20 params int? 1,2 = ok ParamsNullable V=Nullable`1[][Int32:1,Int32:2]",
+        "p21 params int? 1,null = ok ParamsNullable V=Nullable`1[][Int32:1,null]",
         "a01 str/uri null = throws AmbiguousMatchException: Ambiguous match found for 'Oracle.StrUri Void .ctor(System.String)'.",
         "a02 str/obj null = ok StrObj V=String:string",
         "a03 str/obj str = ok StrObj V=String:string",
@@ -547,6 +555,7 @@ public sealed class MarkedConstructorBindingCompilationTests
         "x21 exact int<-null = ok I1 V=Int32:0",
         "x22 default binder = ok I1 V=Int32:1",
         "x23 two ints = ok TwoInts V=Int32:3",
+        "x24 exact byref<-int = throws MissingMethodException: Constructor on type 'Oracle.ByRef' not found.",
         "b01 custom binder = ok I1 V=Int32:1",
         "b02 custom binder null = throws MissingMethodException: Constructor on type 'Oracle.I1' not found.",
         "b03 custom binder wrong arg = throws NotImplementedException: The method or operation is not implemented.",

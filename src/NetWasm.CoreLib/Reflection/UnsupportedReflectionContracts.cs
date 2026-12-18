@@ -88,6 +88,9 @@ public abstract partial class MethodBase : MemberInfo
 
     public virtual ParameterInfo[] GetParameters() => throw UnsupportedMetadata();
 
+    // Upstream's, from MethodBase.CoreCLR.cs at deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+    internal virtual ReadOnlySpan<ParameterInfo> GetParametersAsSpan() { return GetParameters(); }
+
     // Whether the compiler planned the member for the expression interpreter's member execution.
     internal virtual bool IsExpressionExecutable => false;
 

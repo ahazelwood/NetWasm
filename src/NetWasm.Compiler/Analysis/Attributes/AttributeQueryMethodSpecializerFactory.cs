@@ -30,12 +30,14 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         IBaseTypeResolver baseTypes,
         ICalledMethodResolver calls,
         ITypeOperandResolver types,
-        ISymbolFormatter symbols)
+        ISymbolFormatter symbols,
+        IMethodBodyReader methodBodies)
     {
         if (!metadata.Types.Any(type => type.FullName == "System.Attribute"))
         {
             return new(specializer, NoAttributeQueries.Instance, EmptyProgramReducer.Instance,
-                NoUnplannedAttributeQueries.Instance);
+                NoUnplannedAttributeQueries.Instance, EmptyProgramReducer.Instance, EmptyProgramReducer.Instance,
+                Activation.NoMarkedMethodDescriptors.Instance);
         }
 
         var attributeType = typeFinder.FindType("System.Attribute");
@@ -142,7 +144,7 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         var lowerer = new AttributeQueryLowerer(calls, classifier, graphs, stacks, provenance, answers, bodies, symbols);
         // The reducer and the report share one acceptor, so they never disagree on a query on a run-time assembly.
         var (assemblyQueries, assemblyFacts) = RuntimeAssemblyQueries();
-        var (activations, markedMembers) = Activations();
+        var (activations, markedMembers, markedDescriptors) = Activations();
         return new(
             new AttributeQueryMethodSpecializer(specializer, lowerer),
             lowerer,
@@ -159,18 +161,20 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                         ? typeIdentities.GetTypeIdentity(parameterInfo.Key)
                         : null, assemblyQueries),
                 new UnplannedAttributeQueryDescriber(symbols), assemblyFacts),
-            activations, markedMembers);
+            activations, markedMembers, markedDescriptors);
 
         // Activator.CreateInstance(Type) over the types the program passes to [DynamicallyAccessedMembers] constructor
         // annotations, and the tables of their constructors CreateInstance(Type, args) binds. A core library without
         // Activator has neither; one with it ships with the compiler, so the placeholders, the construction and the
         // failure it calls are contract members. The two share the one record of marked types.
-        (Constants.IReachableProgramReducer, Activation.MarkedMemberTableReducer?) Activations()
+        (Constants.IReachableProgramReducer Activations, Constants.IReachableProgramReducer MarkedMembers,
+            Activation.IMarkedMethodDescriptors Descriptors) Activations()
         {
             if (metadata.Types.SingleOrDefault(type => type.Key.Assembly == attributeType.Key.Assembly &&
                     type.FullName == "System.Activator") is not { } activator)
             {
-                return (EmptyProgramReducer.Instance, null);
+                return (EmptyProgramReducer.Instance, EmptyProgramReducer.Instance,
+                    Activation.NoMarkedMethodDescriptors.Instance);
             }
             var members = activator.Methods.Select(methodRepository.GetMethod).ToArray();
             var direct = members.ContractMember(method => method.Name == "ConstructAnnotated", "System.Activator",
@@ -182,27 +186,36 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             var notAnnotated = members.ContractMember(method => method.Name == "NotAnnotated", "System.Activator",
                 "NotAnnotated");
             var annotations = new DynamicallyAccessedMembersReaderFactory().Create(metadata);
-            var annotated = new Activation.AnnotatedConstructorTypes(calls, annotations, graphs, stacks, types,
-                new Activation.AnnotationSources(annotations,
+            // The activation and marked-member analyses read each site in the IL that wrote it, the same at every level.
+            var originals = new Activation.OriginalBodyReader(new CalleeMethodBodyReader(methodBodies), graphs, stacks);
+            var annotated = new Activation.AnnotatedConstructorTypes(calls, annotations, originals,
+                new Activation.AsWrittenMethodFinder(), types,
+                new Activation.AnnotationSources(annotations, new AnnotatedTypeFinderFactory().Create(metadata),
+                    new DynamicDependencyReaderFactory().Create(metadata),
                     new Activation.ConstantTypeNames(metadata.Types, typeIdentities, attributeType.Key.Assembly),
                     typeDefinitions, methodRepository, typeIdentities, baseTypes, relationships));
             var activations = new Activation.AnnotatedActivationReducer(calls, Placeholder(direct), Placeholder(remaining),
                 construction, Instance(notAnnotated), annotated,
                 new ActivatorConstructionClassifier(typeDefinitions, methodRepository, methodInstances, symbols),
                 methodInstances, bodies);
-            return (activations, MarkedMembers(annotated));
+            var (markedMembers, descriptors) = MarkedMembers(annotated);
+            return (activations, markedMembers, descriptors);
 
             Activation.AnnotatedActivationPlaceholder Placeholder(MethodDefinitionModel method) =>
                 new(method.Key, Instance(method).Signature.ParameterSignatureTypes);
         }
 
-        // The tables MarkedMembers reads. A core library without MarkedMembers has none.
-        Activation.MarkedMemberTableReducer? MarkedMembers(Activation.AnnotatedConstructorTypes annotated)
+        // The tables MarkedMembers reads. It ships with Activator, whose CreateInstance(Type, args) reads them, so a core
+        // library with Activator and without it does not match the compiler, and the build fails rather than leaving
+        // those calls without their tables.
+        (Constants.IReachableProgramReducer, Activation.IMarkedMethodDescriptors) MarkedMembers(
+            Activation.AnnotatedConstructorTypes annotated)
         {
-            if (metadata.Types.SingleOrDefault(type => type.Key.Assembly == attributeType.Key.Assembly &&
-                    type.FullName == "System.Reflection.MarkedMembers") is not { } table)
+            if (metadata.Types.Where(type => type.Key.Assembly == attributeType.Key.Assembly &&
+                    type.FullName == "System.Reflection.MarkedMembers").Take(2).ToArray() is not [var table])
             {
-                return null;
+                throw new CompilerException(new CompilerDiagnostic(DiagnosticCode.RuntimeContract,
+                    "System.Activator needs exactly one System.Reflection.MarkedMembers"));
             }
             var members = table.Methods.Select(methodRepository.GetMethod).ToArray();
             var placeholders = new Activation.MarkedMemberPlaceholders([
@@ -211,11 +224,13 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                 Placeholder(Activation.MarkedMemberPlaceholderKind.DefaultValue, "Default"),
                 Placeholder(Activation.MarkedMemberPlaceholderKind.Value, "Value")]);
             var missing = typeIdentities.GetTypeIdentity(CoreLibType("System.Reflection.Missing").Key);
-            return new Activation.MarkedMemberTableReducer(calls, placeholders, annotated,
+            var descriptors = new Activation.MarkedMethodDescriptorSet();
+            return (new Activation.MarkedMemberTableReducer(calls, placeholders, annotated,
                 new Activation.MarkedConstructorTable(typeDefinitions, methodRepository, methodInstances, symbols,
                     new DelegateTypeRecognizer(typeDefinitions, baseTypes),
                     new ParameterFactsReaderFactory().Create(metadata)),
-                new NullableTypeResolver(), Primitive, missing, bodies);
+                new NullableTypeResolver(), Primitive, missing, bodies, descriptors),
+                new Activation.MarkedMethodDescriptors(descriptors));
 
             Activation.MarkedMemberPlaceholder Placeholder(Activation.MarkedMemberPlaceholderKind kind, string name)
             {

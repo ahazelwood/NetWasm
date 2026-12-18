@@ -135,13 +135,19 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         Assert.Equal(message, error.Diagnostic.Message);
     }
 
-    // A core library without Activator answers no CreateInstance(Type): the program gets no activation reducer.
+    // A core library without Activator answers no CreateInstance(Type): the program gets no activation reducer, no
+    // tables and no descriptors.
     [Fact]
     public void ACoreLibraryWithoutActivatorHasNoAnnotatedActivations()
     {
         using var fixture = new Fixture();
 
-        Assert.IsType<EmptyProgramReducer>(fixture.Services().AnnotatedActivations);
+        var services = fixture.Services();
+
+        Assert.IsType<EmptyProgramReducer>(services.AnnotatedActivations);
+        Assert.IsType<EmptyProgramReducer>(services.MarkedMembers);
+        Assert.Same(NetWasm.Compiler.Analysis.Activation.NoMarkedMethodDescriptors.Instance, services.MarkedMethodDescriptors);
+        Assert.False(services.MarkedMethodDescriptors.Contains(fixture.AnyMethodInstance()));
     }
 
     // With Activator, its two placeholders, the construction they call and the failure for an unannotated Type are
@@ -149,11 +155,14 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     [Fact]
     public void AnnotatedActivationsResolveTheirContractMembers()
     {
-        using var fixture = new Fixture(activatorMembers: 4);
+        using var fixture = new Fixture(activatorMembers: 4, markedMembers: 4);
 
         Assert.IsType<NetWasm.Compiler.Analysis.Activation.AnnotatedActivationReducer>(fixture.Services().AnnotatedActivations);
+        // MarkedMembers' placeholders resolve too (MarkedMembersResolveTheirContractMembers).
         Assert.Equal(["ConstructAnnotated", "CreateAnnotatedInstance", "NotAnnotated"],
-            fixture.MethodResolutions.Select(method => method.Name).Order(StringComparer.Ordinal));
+            fixture.MethodResolutions.Select(method => method.Name)
+                .Where(name => name is not ("Constructor" or "Default" or "IsParamArray" or "Value"))
+                .Order(StringComparer.Ordinal));
     }
 
     // A core library with Activator ships with the compiler, so one without any of the members does not match it, and
@@ -173,21 +182,21 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         Assert.Equal("System.Activator must define exactly one " + member, error.Diagnostic.Message);
     }
 
-    // Without MarkedMembers there are no constructor tables, and nothing for InvokeMarked to run.
+    // MarkedMembers ships with Activator, so a core library with Activator and without it fails the build rather than
+    // quietly leaving CreateInstance(Type, args) without its tables.
     [Fact]
-    public void ACoreLibraryWithoutMarkedMembersHasNoTables()
+    public void ACoreLibraryWithActivatorNeedsMarkedMembers()
     {
         using var fixture = new Fixture(activatorMembers: 4);
 
-        var services = fixture.Services();
+        var error = Assert.Throws<CompilerException>(() => fixture.Services());
 
-        Assert.IsType<EmptyProgramReducer>(services.MarkedMembers);
-        Assert.Same(NetWasm.Compiler.Analysis.Activation.NoMarkedMethodDescriptors.Instance, services.MarkedMethodDescriptors);
-        Assert.False(services.MarkedMethodDescriptors.Contains(fixture.AnyMethodInstance()));
+        Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
+        Assert.Equal("System.Activator needs exactly one System.Reflection.MarkedMembers", error.Diagnostic.Message);
     }
 
-    // With MarkedMembers, its four placeholders are contract members, and one reducer writes the tables and knows the
-    // descriptors they hold.
+    // With MarkedMembers, its four placeholders are contract members, one reducer writes the tables, and the planner
+    // reads the descriptors they hold.
     [Fact]
     public void MarkedMembersResolveTheirContractMembers()
     {
@@ -196,8 +205,8 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         var services = fixture.Services();
 
         var reducer = Assert.IsType<NetWasm.Compiler.Analysis.Activation.MarkedMemberTableReducer>(services.MarkedMembers);
-        Assert.Same(reducer, services.MarkedMethodDescriptors);
-        Assert.False(reducer.Contains(fixture.AnyMethodInstance()));
+        Assert.IsType<NetWasm.Compiler.Analysis.Activation.MarkedMethodDescriptors>(services.MarkedMethodDescriptors);
+        Assert.False(services.MarkedMethodDescriptors.Contains(fixture.AnyMethodInstance()));
         Assert.Equal(["Constructor", "Default", "IsParamArray", "Value"],
             fixture.MethodResolutions.Select(method => method.Name)
                 .Where(name => name is "Constructor" or "Default" or "IsParamArray" or "Value")
@@ -222,7 +231,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     private sealed class Fixture : IDisposable, IMethodSpecializer, ITypeRepository, IFieldRepository,
         IMethodRepository, ITypeFinder, ITypeDefinitionResolver, ITypeIdentityResolver,
         IMethodInstanceResolver, ITypeRelationshipClassifier, IBaseTypeResolver, ICalledMethodResolver,
-        ITypeOperandResolver, ISymbolFormatter, IManagedAssemblyImageReader
+        ITypeOperandResolver, ISymbolFormatter, IManagedAssemblyImageReader, IMethodBodyReader
     {
         private readonly ManagedAssembly _assembly;
         private readonly MetadataCompilationSnapshot _metadata;
@@ -363,7 +372,12 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         internal AttributeQueryServices Services(bool includeContracts = true) =>
             ((IAttributeQueryMethodSpecializerFactory)new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory())).Create(this,
                 includeContracts ? _metadata : _metadata with { Types = [FindType("System.Object")] },
-                this, this, this, this, this, this, this, this, this, this, this, this);
+                this, this, this, this, this, this, this, this, this, this, this, this, this);
+
+        // No test here reads a body as written: the activation analysis reads them only while it reduces a program.
+        public CilMethodBody ReadMethodBody(MethodDefinitionModel method) => throw new NotSupportedException();
+
+        public CilMethodBody ReadMethodBody(MethodInstanceModel method) => throw new NotSupportedException();
 
         public CilMethodBody Rewrite(CilMethodBody body)
         {

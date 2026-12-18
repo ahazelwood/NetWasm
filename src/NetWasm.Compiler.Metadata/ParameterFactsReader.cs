@@ -15,10 +15,14 @@ namespace NetWasm.Compiler.Metadata;
 // whether the last is a params array ([ParamArray]), and each one's default value (ParameterInfo.DefaultValue).
 public interface IParameterFactsReader
 {
-    bool IsParamArray(EntityKey method);
+    ParameterFacts Read(EntityKey method);
+}
 
-    // By signature position; empty for a method without a definition row (a runtime-provided accessor).
-    ImmutableArray<ParameterDefault> Defaults(EntityKey method);
+// Whether a method's last parameter is a params array, and each parameter's default by signature position: none and
+// empty for a method without a definition row (a runtime-provided accessor).
+public sealed record ParameterFacts(bool IsParamArray, ImmutableArray<ParameterDefault> Defaults)
+{
+    public static ParameterFacts None { get; } = new(false, []);
 }
 
 public interface IParameterFactsReaderFactory
@@ -58,20 +62,20 @@ public enum ParameterDefaultKind
 internal sealed class ParameterFactsReader(ImmutableDictionary<AssemblyIdentity, MetadataAssemblySnapshot> sources)
     : IParameterFactsReader
 {
-    private readonly ConcurrentDictionary<EntityKey, (bool ParamArray, ImmutableArray<ParameterDefault> Defaults)> _facts =
-        new();
+    private readonly ImmutableDictionary<AssemblyIdentity, MetadataAssemblySnapshot> _sources = sources ??
+        throw new ArgumentNullException(nameof(sources));
 
-    public bool IsParamArray(EntityKey method) => _facts.GetOrAdd(method, Read).ParamArray;
+    private readonly ConcurrentDictionary<EntityKey, ParameterFacts> _facts = new();
 
-    public ImmutableArray<ParameterDefault> Defaults(EntityKey method) => _facts.GetOrAdd(method, Read).Defaults;
+    public ParameterFacts Read(EntityKey method) => _facts.GetOrAdd(method, Load);
 
-    private (bool, ImmutableArray<ParameterDefault>) Read(EntityKey method)
+    private ParameterFacts Load(EntityKey method)
     {
         if ((method.MetadataToken & unchecked((int)0xFF000000)) != 0x06000000)
         {
-            return (false, []);
+            return ParameterFacts.None;
         }
-        var reader = sources[method.Assembly].Reader;
+        var reader = _sources[method.Assembly].Reader;
         var definition = reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
         try
         {
@@ -98,7 +102,7 @@ internal sealed class ParameterFactsReader(ImmutableDictionary<AssemblyIdentity,
                     paramArray = true;
                 }
             }
-            return (paramArray, [.. defaults]);
+            return new(paramArray, [.. defaults]);
         }
         catch (BadImageFormatException exception)
         {

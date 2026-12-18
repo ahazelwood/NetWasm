@@ -24,6 +24,8 @@ namespace NetWasm.Compiler.Analysis.Activation;
 // Constant type names resolve at build time (ConstantTypeNames).
 internal sealed class AnnotationSources(
     IDynamicallyAccessedMembersReader annotations,
+    IAnnotatedTypeFinder annotatedTypes,
+    IDynamicDependencyReader dependencies,
     ConstantTypeNames names,
     ITypeDefinitionResolver typeDefinitions,
     IMethodRepository methods,
@@ -36,7 +38,7 @@ internal sealed class AnnotationSources(
 
     public ConstantTypeNames Names => names;
 
-    public IEnumerable<AnnotatedConstructorType> Find(ReachableProgram program, IEnumerable<MethodInstanceModel> reached)
+    internal IEnumerable<AnnotatedConstructorType> Find(ReachableProgram program, IEnumerable<MethodInstanceModel> reached)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(reached);
@@ -47,7 +49,7 @@ internal sealed class AnnotationSources(
         {
             for (var index = 0; index < method.MethodArguments.Length; index++)
             {
-                Mark(found, method.MethodArguments[index], annotations.GenericParameter(method.Definition.Key, index));
+                Mark(found, method.MethodArguments[index], annotations.Read(AnnotationSite.GenericParameter(method.Definition.Key, index)));
                 Visit(method.MethodArguments[index], instantiations);
             }
             Visit(method.DeclaringType, instantiations);
@@ -62,7 +64,7 @@ internal sealed class AnnotationSources(
             var definition = typeDefinitions.ResolveTypeIdentity(instantiation).Key;
             for (var index = 0; index < instantiation.TypeArguments.Length; index++)
             {
-                Mark(found, instantiation.TypeArguments[index], annotations.GenericParameter(definition, index));
+                Mark(found, instantiation.TypeArguments[index], annotations.Read(AnnotationSite.GenericParameter(definition, index)));
             }
         }
         found.AddRange(Derived(program));
@@ -98,8 +100,8 @@ internal sealed class AnnotationSources(
     // non-generic one by assignment compatibility, a generic class along the base chain.
     private IEnumerable<AnnotatedConstructorType> Derived(ReachableProgram program)
     {
-        var marks = annotations.AnnotatedTypes()
-            .Select(key => (Type: identities.GetTypeIdentity(key), Members: annotations.Type(key)))
+        var marks = annotatedTypes.Find()
+            .Select(key => (Type: identities.GetTypeIdentity(key), Members: annotations.Read(AnnotationSite.Type(key))))
             .Where(mark => (mark.Members & Constructors) != 0)
             .Select(mark => (mark.Type, mark.Members, typeDefinitions.ResolveTypeIdentity(mark.Type).GenericArity == 0))
             .ToArray();
@@ -136,7 +138,7 @@ internal sealed class AnnotationSources(
     // The constructors and kinds of member a method's [DynamicDependency] attributes name.
     private IEnumerable<AnnotatedConstructorType> Dependencies(MethodInstanceModel method)
     {
-        foreach (var dependency in annotations.DynamicDependencies(method.Definition.Key))
+        foreach (var dependency in dependencies.Read(method.Definition.Key))
         {
             var caller = method.Definition.Key.Assembly;
             var type = dependency.Type is null

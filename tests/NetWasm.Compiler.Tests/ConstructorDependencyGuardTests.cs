@@ -19,6 +19,10 @@ public sealed class ConstructorDependencyGuardTests
 
     private static readonly string[] Actors =
     [
+        "NetWasm.Compiler.Analysis.Activation.AnnotatedActivationReducer",
+        "NetWasm.Compiler.Analysis.Activation.MarkedMemberTableReducer",
+        "NetWasm.Compiler.Analysis.Activation.MarkedMethodDescriptors",
+        "NetWasm.Compiler.Analysis.Activation.OriginalBodyReader",
         "NetWasm.Compiler.Analysis.AddressTakenValues.ByReferenceAddressHolders",
         "NetWasm.Compiler.Analysis.AddressTakenValues.ByReferenceLocalForwarder",
         "NetWasm.Compiler.Analysis.AddressTakenValues.LaneStoringLocalAddressDereferenceFolder",
@@ -129,7 +133,11 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Layout.StructMarshallingDataBuilder",
         "NetWasm.Compiler.Layout.StructMarshallingDataCollector",
         "NetWasm.Compiler.Layout.TypeObjectDataBuilder",
+        "NetWasm.Compiler.Metadata.AnnotatedTypeFinder",
         "NetWasm.Compiler.Metadata.CachingBaseTypeIdentityResolver",
+        "NetWasm.Compiler.Metadata.DynamicDependencyReader",
+        "NetWasm.Compiler.Metadata.DynamicallyAccessedMembersReader",
+        "NetWasm.Compiler.Metadata.ParameterFactsReader",
         "NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportAddressRedirector",
         "NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportForwarderBodyBuilder",
         "NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.RuntimeAsyncMemberResolver",

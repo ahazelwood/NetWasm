@@ -27,13 +27,13 @@ internal sealed class MarkedConstructorTable(
     // Whether a marked type has a table at all: an open type (a generic type definition named on its own, as typeof(Box<>)
     // names it, or a pointer, by-reference or function pointer type) has none, so it is not annotated and throws
     // PlatformNotSupportedException, as CreateInstance(Type) does for it.
-    public bool Tabled(CliTypeIdentity type) =>
+    internal bool Tabled(CliTypeIdentity type) =>
         type.Shape is CliTypeShape.Primitive or CliTypeShape.Named or CliTypeShape.GenericInstantiation or
             CliTypeShape.SzArray or CliTypeShape.Array &&
         !type.ContainsGenericParameters &&
         !(type.Shape == CliTypeShape.Named && typeDefinitions.ResolveTypeIdentity(type).GenericArity > 0);
 
-    public ImmutableArray<MarkedConstructor> Constructors(AnnotatedConstructorType marked)
+    internal ImmutableArray<MarkedConstructor> Constructors(AnnotatedConstructorType marked)
     {
         var type = marked.Type;
         if (!Tabled(type) || type.Shape is CliTypeShape.SzArray or CliTypeShape.Array ||
@@ -49,8 +49,9 @@ internal sealed class MarkedConstructorTable(
         return [.. definition.Methods
             .Select(methods.GetMethod)
             .Where(method => method is { Name: ".ctor", IsStatic: false } && Keeps(marked, method))
-            .Select(method => new MarkedConstructor(Instance(method, type), parameters.IsParamArray(method.Key),
-                parameters.Defaults(method.Key)))];
+            .Select(method => (Method: method, Facts: parameters.Read(method.Key)))
+            .Select(read => new MarkedConstructor(Instance(read.Method, type), read.Facts.IsParamArray,
+                read.Facts.Defaults))];
     }
 
     private static bool Keeps(AnnotatedConstructorType marked, MethodDefinitionModel constructor) =>

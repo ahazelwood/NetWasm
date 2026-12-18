@@ -21,10 +21,10 @@ internal sealed class MemberExecutionPlanner(
     ISymbolFormatter symbols,
     INullableTypeResolver nullableTypes,
     ITypeDefinitionResolver typeDefinitions,
-    Activation.IMarkedMethodDescriptors? markedDescriptors = null) : IMemberExecutionPlanner
+    Activation.IMarkedMethodDescriptors markedDescriptors) : IMemberExecutionPlanner
 {
-    private readonly Activation.IMarkedMethodDescriptors _markedDescriptors =
-        markedDescriptors ?? Activation.NoMarkedMethodDescriptors.Instance;
+    private readonly Activation.IMarkedMethodDescriptors _markedDescriptors = markedDescriptors ??
+        throw new ArgumentNullException(nameof(markedDescriptors));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ??
         throw new ArgumentNullException(nameof(intrinsics));
     private readonly IDelegateTypeRecognizer _delegateTypes = delegateTypes ??

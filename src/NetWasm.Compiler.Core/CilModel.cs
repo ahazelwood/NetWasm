@@ -269,6 +269,13 @@ public sealed record CilMethodBody(
     // whose IL makes it, and the call then reaches the method's body with what this one passes.
     public ImmutableHashSet<string> InlinedMethods { get; init; } = [];
 
+    // The same methods' instances, by canonical name: the analyses that read a site in the IL that wrote it
+    // (Analysis/Activation's IOriginalBodyReader) read each of these too, as a method copied into every caller is reached
+    // through no call of its own. It sits beside InlinedMethods rather than in its place, so the reductions that read the
+    // names stay as they are.
+    public ImmutableDictionary<string, MethodInstanceModel> InlinedInstances { get; init; } =
+        ImmutableDictionary<string, MethodInstanceModel>.Empty.WithComparers(StringComparer.Ordinal);
+
     public ImmutableArray<CliTypeIdentity> LocalSignatureTypes { get; init; } =
         [.. Locals.Select(CliTypeIdentity.FromStackKind)];
 

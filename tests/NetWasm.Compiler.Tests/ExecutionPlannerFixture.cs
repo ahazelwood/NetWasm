@@ -37,7 +37,7 @@ internal sealed class ExecutionPlannerFixture :
         this, this, this, this, this, this, this);
 
     internal IMemberExecutionPlanner MemberPlanner() => new MemberExecutionPlanner(
-        this, this, this, this, this, this, this, this);
+        this, this, this, this, this, this, this, this, NetWasm.Compiler.Analysis.Activation.NoMarkedMethodDescriptors.Instance);
 
     public CliTypeIdentity? Resolve(CliTypeIdentity type) => NullableTypes.GetValueOrDefault(type);
 

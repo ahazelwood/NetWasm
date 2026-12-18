@@ -192,7 +192,7 @@ internal sealed class MethodAnalysisParts
         var specializer = Specializer(unrollsLiteralComparisons: true);
         var attributeQueries = factories.AttributeQueries.Create(specializer, metadata, typeRepository,
             fieldRepository, methodRepository, typeFinder, typeDefinitions, typeIdentities, methodInstances,
-            relationships, baseTypes, calls, types, symbols);
+            relationships, baseTypes, calls, types, symbols, methodBodies);
         specializer = attributeQueries.Specializer;
         // Constant folding reads a callee as its source compares strings: an unrolled comparison passes constants folding
         // does not represent, so it would not fold.
