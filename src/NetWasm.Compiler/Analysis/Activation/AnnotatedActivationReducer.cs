@@ -20,7 +20,7 @@ namespace NetWasm.Compiler.Analysis.Activation;
 // non-public one, an abstract class, a delegate), each case calling CreateAnnotatedInstance<T>(bool), which throws or
 // constructs as Activator.CreateInstance<T>() does; any other Type throws PlatformNotSupportedException through
 // NotAnnotated(Type). The annotated types are the ones the program passes to a [DynamicallyAccessedMembers] constructor
-// annotation (AnnotatedConstructorTypes). A program that never reaches a placeholder gets nothing, and one that does
+// annotation (MarkedTypes). A program that never reaches a placeholder gets nothing, and one that does
 // pays a comparison and a construction for each annotated type.
 //
 // Constructing a type reaches its constructor, which can pass more types to annotated parameters, so each round answers
@@ -32,7 +32,7 @@ internal sealed class AnnotatedActivationReducer(
     AnnotatedActivationPlaceholder remaining,
     MethodDefinitionModel construction,
     MethodInstanceModel notAnnotated,
-    AnnotatedConstructorTypes annotated,
+    MarkedTypes annotated,
     ActivatorConstructionClassifier constructions,
     IMethodInstanceResolver methodInstances,
     IAttributeQueryBodyRewriter bodies) : IReachableProgramReducer
@@ -45,7 +45,7 @@ internal sealed class AnnotatedActivationReducer(
         throw new ArgumentNullException(nameof(construction));
     private readonly MethodInstanceModel _notAnnotated = notAnnotated ??
         throw new ArgumentNullException(nameof(notAnnotated));
-    private readonly AnnotatedConstructorTypes _annotated = annotated ??
+    private readonly MarkedTypes _annotated = annotated ??
         throw new ArgumentNullException(nameof(annotated));
     private readonly ActivatorConstructionClassifier _constructions = constructions ??
         throw new ArgumentNullException(nameof(constructions));
@@ -74,7 +74,9 @@ internal sealed class AnnotatedActivationReducer(
                 continue;
             }
             cases ??= [.. _annotated.Find(program)
-                .Where(type => Constructible(type.Type) && !_constructions.IsOpenDefinition(type.Type)).Select(Classify)];
+                .Where(type => type.MarksConstructors && Constructible(type.Type) &&
+                    !_constructions.IsOpenDefinition(type.Type))
+                .Select(Classify)];
             var key = string.Join(",", cases.Value.Select(type => type.Type.CanonicalName + (type.NonPublic ? "+" : "")));
             if (previous?.Cases == key)
             {
@@ -94,7 +96,7 @@ internal sealed class AnnotatedActivationReducer(
             CliTypeShape.SzArray or CliTypeShape.Array &&
         !type.ContainsGenericParameters;
 
-    private AnnotatedType Classify(AnnotatedConstructorType type)
+    private AnnotatedType Classify(MarkedType type)
     {
         var (kind, constructor) = _constructions.Classify(type.Type);
         return new(type.Type, kind is ActivatorConstruction.Constructor or ActivatorConstruction.ZeroValue, constructor,

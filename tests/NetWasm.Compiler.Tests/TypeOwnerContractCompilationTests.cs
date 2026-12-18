@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -8,20 +9,33 @@ namespace NetWasm.Compiler.Tests;
 
 public sealed class TypeOwnerContractCompilationTests
 {
+    // Every level a program ships at gives the same answers (OptimizationLevels.Every).
     [Theory]
-    [InlineData(WasmTarget.Wasm32)]
-    [InlineData(WasmTarget.Wasm64)]
-    public void TypeOwnerAndAssemblyComeFromTheTypeTable(WasmTarget target)
+    [MemberData(nameof(Levels))]
+    public void TypeOwnerAndAssemblyComeFromTheTypeTable(WasmTarget target, FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileSource("TypeOwnerFixture", Source);
-        var result = NetWasmCompiler.Compile(new(assembly, [assets.CoreLib], "TypeOwnerFixture.EntryPoint",
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "TypeOwnerFixture.EntryPoint",
             "Run", [new("run", "TypeOwnerFixture.EntryPoint", "Run")], Target: target,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
-            WitWorld: "netwasm:platform/platform@1.0.0"));
+            WitWorld: "netwasm:platform/platform@1.0.0") with
+        {
+            Optimization = optimization,
+        });
         CompilerTestSupport.ValidateWithNode(result.ApplicationModule, assets.Directory);
         Assert.Equal(42, CompilerTestSupport.ExecuteWithStandardWasiNode(result.ApplicationModule,
             assets.Directory, 41, target, result.StaticDataEnd));
+    }
+
+    public static TheoryData<WasmTarget, FinalWasmOptimization> Levels()
+    {
+        var data = new TheoryData<WasmTarget, FinalWasmOptimization>();
+        foreach (var (target, optimization) in OptimizationLevels.Every)
+        {
+            data.Add(target, optimization);
+        }
+        return data;
     }
 
     private const string Source = """
@@ -37,7 +51,8 @@ public sealed class TypeOwnerContractCompilationTests
           var caught = 0;
           try { var value = type.GUID; } catch (PlatformNotSupportedException) { caught++; }
           try { var value = type.StructLayoutAttribute; } catch (PlatformNotSupportedException) { caught++; }
-          try { var value = Type.DefaultBinder; } catch (PlatformNotSupportedException) { caught++; }
+          // The default binder answers, one object for every call, as on desktop.
+          if (Type.DefaultBinder is null || Type.DefaultBinder != Type.DefaultBinder) return 10;
           // The runtime type table answers a type's owner: its declaring type, and so whether it is nested.
           var inner = typeof(Inner);
           if (type.DeclaringType is not null || type.ReflectedType is not null || type.IsNested) return 1;
@@ -52,7 +67,7 @@ public sealed class TypeOwnerContractCompilationTests
           if (type.MemberType != System.Reflection.MemberTypes.TypeInfo ||
               inner.MemberType != System.Reflection.MemberTypes.NestedType) return 8;
           if (type.IsSerializable || !type.IsVisible || !inner.IsVisible) return 9;
-          return caught == 3 ? input + 1 : 3;
+          return caught == 2 ? input + 1 : 3;
          }
         }
         """;

@@ -33,7 +33,7 @@ internal sealed class MarkedConstructorTable(
         !type.ContainsGenericParameters &&
         !(type.Shape == CliTypeShape.Named && typeDefinitions.ResolveTypeIdentity(type).GenericArity > 0);
 
-    internal ImmutableArray<MarkedConstructor> Constructors(AnnotatedConstructorType marked)
+    internal ImmutableArray<MarkedConstructor> Constructors(MarkedType marked)
     {
         var type = marked.Type;
         if (!Tabled(type) || type.Shape is CliTypeShape.SzArray or CliTypeShape.Array ||
@@ -54,10 +54,19 @@ internal sealed class MarkedConstructorTable(
                 read.Facts.Defaults))];
     }
 
-    private static bool Keeps(AnnotatedConstructorType marked, MethodDefinitionModel constructor) =>
+    // A marked method's binding facts, as a constructor's: whether its last parameter is a params array, and its
+    // parameters' defaults. The member lookups' default binder reads them for methods as CreateInstance does for
+    // constructors.
+    internal MarkedConstructor Facts(MethodInstanceModel method)
+    {
+        var facts = parameters.Read(method.Definition.Key);
+        return new(method, facts.IsParamArray, facts.Defaults);
+    }
+
+    private static bool Keeps(MarkedType marked, MethodDefinitionModel constructor) =>
         marked.Named.Contains(constructor.Key) || (constructor.IsPublic
         ? marked.AllPublic ||
-            (marked.Members & AnnotatedConstructorType.PublicParameterlessConstructor) != 0 &&
+            (marked.Members & MarkedType.PublicParameterlessConstructor) != 0 &&
             constructor.Signature.ParameterTypes.IsEmpty
         : marked.NonPublic);
 

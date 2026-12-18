@@ -270,6 +270,10 @@ internal sealed class RuntimeMethodInfo : MethodInfo
     internal override bool IsExpressionExecutable =>
         (Flags & RuntimeMemberFlags.ExpressionExecutable) != 0;
 
+    // RuntimeMethodInfo.ToString: "Int32 Add(Int32, System.String)".
+    public override string ToString() =>
+        RuntimeMemberText.Type(ReturnType) + " " + Name + "(" + RuntimeMemberText.Parameters(GetParameters()) + ")";
+
     private static InvalidOperationException MissingName() => new(
         "The compiler-generated member descriptor is missing its demanded name.");
 }
@@ -303,6 +307,9 @@ internal sealed class RuntimeConstructorInfo : ConstructorInfo
     internal override bool IsExpressionExecutable =>
         (Flags & RuntimeMemberFlags.ExpressionExecutable) != 0;
 
+    // RuntimeConstructorInfo.ToString: "Void .ctor(Int32)".
+    public override string ToString() => "Void " + Name + "(" + RuntimeMemberText.Parameters(GetParameters()) + ")";
+
     private static InvalidOperationException MissingName() => new(
         "The compiler-generated member descriptor is missing its demanded name.");
 }
@@ -332,6 +339,9 @@ internal sealed class RuntimeFieldInfo : FieldInfo
     public override bool IsInitOnly => (Flags & RuntimeMemberFlags.InitOnly) != 0;
 
     public override bool IsLiteral => (Flags & RuntimeMemberFlags.Literal) != 0;
+
+    // RtFieldInfo.ToString: "Int32 Count".
+    public override string ToString() => RuntimeMemberText.Type(FieldType) + " " + Name;
 
     private static InvalidOperationException MissingName() => new(
         "The compiler-generated member descriptor is missing its demanded name.");
@@ -367,6 +377,33 @@ internal sealed class RuntimePropertyInfo : PropertyInfo
 
     public override MethodInfo? GetSetMethod(bool nonPublic) =>
         nonPublic || Setter?.IsPublic is true ? Setter : null;
+
+    // An indexer's parameters: the getter's, or the setter's without its value.
+    public override ParameterInfo[] GetIndexParameters()
+    {
+        if (Getter is not null)
+            return Getter.GetParameters();
+        if (Setter is null)
+            return [];
+        ParameterInfo[] parameters = Setter.GetParameters();
+        return parameters.AsSpan(0, parameters.Length - 1).ToArray();
+    }
+
+    // The accessors the caller may see, getter first.
+    public override MethodInfo[] GetAccessors(bool nonPublic)
+    {
+        MethodInfo? getter = GetGetMethod(nonPublic);
+        MethodInfo? setter = GetSetMethod(nonPublic);
+        return getter is null ? setter is null ? [] : [setter] : setter is null ? [getter] : [getter, setter];
+    }
+
+    // RuntimePropertyInfo.ToString: "System.String Name", an indexer's "Int32 Item [Int32]".
+    public override string ToString()
+    {
+        ParameterInfo[] index = GetIndexParameters();
+        return RuntimeMemberText.Type(PropertyType) + " " + Name +
+            (index.Length == 0 ? "" : " [" + RuntimeMemberText.Parameters(index) + "]");
+    }
 
     private static InvalidOperationException MissingName() => new(
         "The compiler-generated member descriptor is missing its demanded name.");

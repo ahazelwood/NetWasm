@@ -67,6 +67,20 @@ internal sealed class ActivationFragmentBuilder
         Emit(CilOperation.MaterializeMethod, new CilOperand.Index(2));
     }
 
+    // FieldInfo.GetFieldFromHandle(field's handle): its descriptor, with its declaring type's handle for a field of a
+    // generic instantiation, as for a method.
+    internal void LoadField(FieldInstanceModel field)
+    {
+        Emit(CilOperation.LoadFieldToken, new CilOperand.FieldInstance(field));
+        if (field.DeclaringType.Shape != CliTypeShape.GenericInstantiation)
+        {
+            Emit(CilOperation.MaterializeField, new CilOperand.Index(1));
+            return;
+        }
+        Emit(CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(field.DeclaringType));
+        Emit(CilOperation.MaterializeField, new CilOperand.Index(2));
+    }
+
     // Ends a case: to the end, and the comparison that skipped it lands here.
     internal void Exit(int toNext)
     {

@@ -297,8 +297,9 @@ it.
 
 Member information comes only from what the compiler sees: a `MethodInfo`,
 `PropertyInfo` or `FieldInfo` exists for a member the program names, as an
-expression tree's `x => x.Name` does, and a delegate type's `Invoke` signature
-for a delegate type the program names. So `Delegate.DynamicInvoke` works on a
+expression tree's `x => x.Name` does, for a member of a type .NET's trimming
+annotations mark (see [Member reflection](#member-reflection)), and a delegate
+type's `Invoke` signature for a delegate type the program names. So `Delegate.DynamicInvoke` works on a
 value of its own delegate type (`Func<int, int> f; f.DynamicInvoke(1)`). On a
 value typed `Delegate` or `MulticastDelegate`, whose type only the run knows,
 it runs a parameterless `Action`, or a parameterless `Func<T>` whose `T` is a
@@ -443,6 +444,93 @@ This opens up code that creates objects from a `Type` it is given:
   routers use them;
 - serializers' and configuration binders' "new up the declared type" step;
 - `Activator`-based factories in libraries built for Native AOT.
+
+### Member reflection
+
+`Type.GetMethods`, `GetConstructors`, `GetProperties`, `GetFields`, `GetEvents`,
+`GetMembers` and `GetMember`, and the single lookups `GetMethod`,
+`GetConstructor`, `GetProperty`, `GetField`, `GetEvent` and `TypeInitializer`
+(by name, `Type[]`, return type, generic parameter count and `BindingFlags`),
+answer for the members the program marks with .NET's trimming annotations, as a
+Native AOT app does. A type's members are marked the way its constructors are
+(see [Creating instances by type](#creating-instances-by-type)), for the kinds of
+member the annotation names: `PublicMethods`, `NonPublicFields`,
+`PublicProperties`, `PublicEvents`, `PublicNestedTypes`, their `NonPublic*` and
+`*WithInherited` forms, or `All`. Two more sources mark members:
+
+- a call to one of `Type`'s lookups on a `typeof`, or on a value the analysis
+  follows (a conditional, a local, a `static readonly Type` field), marks that
+  type's members of the lookup's kind, public, non-public or both as its constant
+  `BindingFlags` say, as the trimmer reads such calls. So
+  `typeof(Order).GetProperties()` works without any annotation;
+- a marked type's base types are marked with the public methods, fields,
+  properties and events its own lists show, and with every `*WithInherited`
+  request, so walking `BaseType` answers as `Type.BaseType`'s annotation
+  promises.
+
+```csharp
+static void Print<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(T item)
+{
+    foreach (var property in typeof(T).GetProperties())
+        Console.WriteLine(property.Name + ": " + property.PropertyType.Name);
+}
+```
+
+The lists are desktop's: inherited members, a virtual method hidden by its
+override (a `new` or `newslot` member is listed beside the one it hides), an
+inherited private member left out, properties hidden by name and signature and
+events by name, constructors and nested types not inherited, and an interface's
+own members only; fields instance first, then static, then constants, as the
+runtime lays them out. `BindingFlags` filter them as on desktop (`Public`,
+`NonPublic`, `Instance`, `Static`, `DeclaredOnly`, `FlattenHierarchy`,
+`IgnoreCase`, `ExactBinding`), `GetMember` takes a trailing `*` as a prefix and
+returns a typed array for one kind, and a lookup chooses among overloads with
+`Type.DefaultBinder`'s `SelectMethod` and `SelectProperty`: primitive widening,
+the most specific overload, `AmbiguousMatchException` between equals (and for a
+name alone that several members share). Each call returns a new array; each
+member is one object, so the same lookup gives the same `MethodInfo`. Members
+print as on desktop (`Int32 Add(Int32, Int32)`, `System.String Name`).
+
+A member's types answer as on desktop whatever they are: pointers, void
+pointers and function pointers, by-reference parameters, returns, properties
+and `ref` fields, by-ref-like types (a `ref struct`, `Span<T>`), `TypedReference`
+and `RuntimeArgumentHandle`. So `GetParameters()[0].ParameterType` of a
+`TypedReference` parameter is `typeof(TypedReference)`, and
+`GetMethod(name, [typeof(int*)])` finds a pointer overload. Marking a type with
+such members never stops the build. A parameter's name and its `in` and `out`
+are not recorded yet.
+
+A lookup the marks cannot answer throws `PlatformNotSupportedException` naming
+the type and what it asks for: a type no annotation marks, non-public members of
+a type marked for public ones only, or a kind of member its marks leave out. A
+`[DynamicDependency]` that names one member (`"Wanted"`) answers a lookup of that
+name only. So a lookup never returns a partial list: a check built on
+reflection, such as scanning for `[Required]` properties, cannot pass because it
+saw no members.
+
+Where NetWasm differs on purpose: a generic method definition (`M<T>`) is not
+listed, nor are an array's members; a delegate's and `string`'s constructors are
+not listed; a nested type of a generic type is not listed; an event whose adder
+is not named `add_` and the event's name (C# and Visual Basic always name it so)
+is not listed; the core library's own private and internal members (`object`'s,
+`string`'s, ...) are never listed, since NetWasm's core library implements them
+differently from desktop's; `ReflectedType` and member `Attributes` (`IsVirtual`,
+`IsAbstract`, ...) are not recorded; an inherited property's private accessor
+is still returned by `GetSetMethod(true)`; and `GetDefaultMembers`,
+`GetMemberWithSameMetadataDefinitionAs` and `InvokeMember` still throw. Running
+a member (`Invoke`, `GetValue`, `SetValue`) and reading member attributes are
+not part of this yet. Member names follow the descriptors: a member carries its
+name when the program reads `MemberInfo.Name`, which every lookup by name does,
+and type names in member text come from the type-symbols sidecar.
+
+The cost follows the marked members only. A program that never calls a member
+lookup carries nothing for it: annotating a type compiles to the same module as
+not annotating it. One that does carries the lookup and overload selection
+once (about 35 KB of the core module at Oz) and, per marked type, a reference
+comparison and a list of its marked members, each a member descriptor and a
+load of it: about 615 bytes of the core module at Oz for a class with two
+marked properties, and about 230 bytes per further marked property (both
+measured without custom sections).
 
 ## Complete / supported package profiles
 

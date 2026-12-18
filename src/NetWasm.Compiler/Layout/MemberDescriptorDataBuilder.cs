@@ -451,7 +451,15 @@ internal sealed class MemberDescriptorDataBuilder : IMemberDescriptorDataBuilder
                 $"field layout for '{field.Key}' was not generated"));
     }
 
+    // A signature's typedref is CoreLib's System.TypedReference, which typeof names by its definition: the descriptor
+    // carries that type's id, so a parameter's type is typeof(TypedReference). Naming typedref in a descriptor makes
+    // the definition reachable (ReachabilitySession.AddRuntimeType), so its layout is there.
     private ObjectLayout GetTypeLayout(CliTypeIdentity type) =>
+        type.CanonicalName == "primitive:typedref"
+            ? _types.Objects[_typeFinder.FindType("System.TypedReference").Key]
+            : GetConstructedOrNamedLayout(type);
+
+    private ObjectLayout GetConstructedOrNamedLayout(CliTypeIdentity type) =>
         _types.ConstructedObjects.TryGetValue(type, out var constructed)
             ? constructed
             : _types.ObjectIdentities.TryGetValue(type, out var named)

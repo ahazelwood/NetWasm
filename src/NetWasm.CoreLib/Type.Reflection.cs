@@ -286,9 +286,11 @@ public partial class Type : IReflect
         return name.Equals(str, comparison);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public Type? GetInterface(string name) => GetInterface(name, false);
     // NetWasm: matched by the Name, or FullName where the name has a namespace, that the type-symbols
     // sidecar supplies; unavailable without the names.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public virtual Type? GetInterface(string name, bool ignoreCase)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -309,6 +311,7 @@ public partial class Type : IReflect
 
     // NetWasm: the interfaces the program uses that the type implements, from the type table: its own
     // and its base types', in type ID order; one nothing in the program uses is not there.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public virtual Type[] GetInterfaces()
     {
         int[] ids = new int[8];
@@ -547,15 +550,20 @@ public partial class Type : IReflect
 
     public ConstructorInfo? TypeInitializer
     {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         get => GetConstructorImpl(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, CallingConventions.Any, [], null);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public ConstructorInfo? GetConstructor(Type[] types) => GetConstructor(BindingFlags.Public | BindingFlags.Instance, null, types, null);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public ConstructorInfo? GetConstructor(BindingFlags bindingAttr, Type[] types) => GetConstructor(bindingAttr, binder: null, types, modifiers: null);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public ConstructorInfo? GetConstructor(BindingFlags bindingAttr, Binder? binder, Type[] types, ParameterModifier[]? modifiers) => GetConstructor(bindingAttr, binder, CallingConventions.Any, types, modifiers);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public ConstructorInfo? GetConstructor(BindingFlags bindingAttr, Binder? binder, CallingConventions callConvention, Type[] types, ParameterModifier[]? modifiers)
     {
         ArgumentNullException.ThrowIfNull(types);
@@ -567,39 +575,55 @@ public partial class Type : IReflect
         return GetConstructorImpl(bindingAttr, binder, callConvention, types, modifiers);
     }
 
-    protected virtual ConstructorInfo? GetConstructorImpl(BindingFlags bindingAttr, Binder? binder, CallingConventions callConvention, Type[] types, ParameterModifier[]? modifiers) => throw UnsupportedMemberLookup();
+    // NetWasm: the members below are answered for the members .NET's trimming annotations mark (MarkedMemberLookup); any
+    // other type throws PlatformNotSupportedException naming it.
+    protected virtual ConstructorInfo? GetConstructorImpl(BindingFlags bindingAttr, Binder? binder, CallingConventions callConvention, Type[] types, ParameterModifier[]? modifiers) =>
+        MarkedMemberLookup.GetConstructor(this, bindingAttr, binder, types, modifiers);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public ConstructorInfo[] GetConstructors() => GetConstructors(BindingFlags.Public | BindingFlags.Instance);
 
-    public virtual ConstructorInfo[] GetConstructors(BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public virtual ConstructorInfo[] GetConstructors(BindingFlags bindingAttr) => MarkedMemberLookup.GetConstructors(this, bindingAttr);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public EventInfo? GetEvent(string name) => GetEvent(name, DefaultLookup);
 
-    public virtual EventInfo? GetEvent(string name, BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public virtual EventInfo? GetEvent(string name, BindingFlags bindingAttr) => MarkedMemberLookup.GetEvent(this, name, bindingAttr);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public virtual EventInfo[] GetEvents() => GetEvents(DefaultLookup);
 
-    public virtual EventInfo[] GetEvents(BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public virtual EventInfo[] GetEvents(BindingFlags bindingAttr) => MarkedMemberLookup.GetEvents(this, bindingAttr);
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public FieldInfo? GetField(string name) => GetField(name, DefaultLookup);
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    public virtual FieldInfo? GetField(string name, BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
+    public virtual FieldInfo? GetField(string name, BindingFlags bindingAttr) => MarkedMemberLookup.GetField(this, name, bindingAttr);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public FieldInfo[] GetFields() => GetFields(DefaultLookup);
 
-    public virtual FieldInfo[] GetFields(BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public virtual FieldInfo[] GetFields(BindingFlags bindingAttr) => MarkedMemberLookup.GetFields(this, bindingAttr);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MemberInfo[] GetMember(string name) => GetMember(name, DefaultLookup);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public virtual MemberInfo[] GetMember(string name, BindingFlags bindingAttr) => GetMember(name, MemberTypes.All, bindingAttr);
 
-    public virtual MemberInfo[] GetMember(string name, MemberTypes type, BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public virtual MemberInfo[] GetMember(string name, MemberTypes type, BindingFlags bindingAttr) => MarkedMemberLookup.GetMember(this, name, type, bindingAttr);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MemberInfo[] GetMembers() => GetMembers(DefaultLookup);
 
-    public virtual MemberInfo[] GetMembers(BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public virtual MemberInfo[] GetMembers(BindingFlags bindingAttr) => MarkedMemberLookup.GetMembers(this, bindingAttr);
 
     // Desktop finds the member by walking GetMembers; NetWasm has no member lookup on a run-time type.
     public virtual MemberInfo GetMemberWithSameMetadataDefinitionAs(MemberInfo member)
@@ -608,8 +632,10 @@ public partial class Type : IReflect
         throw UnsupportedMemberLookup();
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name) => GetMethod(name, DefaultLookup);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, BindingFlags bindingAttr)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -617,10 +643,13 @@ public partial class Type : IReflect
         return GetMethodImpl(name, bindingAttr, null, CallingConventions.Any, null, null);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, BindingFlags bindingAttr, Type[] types) => GetMethod(name, bindingAttr, binder: null, types, modifiers: null);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, Type[] types) => GetMethod(name, types, null);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, Type[] types, ParameterModifier[]? modifiers) => GetMethod(name, DefaultLookup, null, types, modifiers);
 
     // The compiler answers this call, and the GetProperty and GetField overloads below, on typeof(X) with constant
@@ -628,6 +657,7 @@ public partial class Type : IReflect
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, BindingFlags bindingAttr, Binder? binder, Type[] types, ParameterModifier[]? modifiers) => GetMethod(name, bindingAttr, binder, CallingConventions.Any, types, modifiers);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, BindingFlags bindingAttr, Binder? binder, CallingConventions callConvention, Type[] types, ParameterModifier[]? modifiers)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -640,16 +670,22 @@ public partial class Type : IReflect
         return GetMethodImpl(name, bindingAttr, binder, callConvention, types, modifiers);
     }
 
-    protected virtual MethodInfo? GetMethodImpl(string name, BindingFlags bindingAttr, Binder? binder, CallingConventions callConvention, Type[]? types, ParameterModifier[]? modifiers) => throw UnsupportedMemberLookup();
+    protected virtual MethodInfo? GetMethodImpl(string name, BindingFlags bindingAttr, Binder? binder, CallingConventions callConvention, Type[]? types, ParameterModifier[]? modifiers) =>
+        MarkedMemberLookup.GetMethod(this, name, -1, bindingAttr, binder, callConvention, types, modifiers);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, int genericParameterCount, Type[] types) => GetMethod(name, genericParameterCount, types, null);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, int genericParameterCount, Type[] types, ParameterModifier[]? modifiers) => GetMethod(name, genericParameterCount, DefaultLookup, null, types, modifiers);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, int genericParameterCount, BindingFlags bindingAttr, Type[] types) => GetMethod(name, genericParameterCount, bindingAttr, null, types, null);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, int genericParameterCount, BindingFlags bindingAttr, Binder? binder, Type[] types, ParameterModifier[]? modifiers) => GetMethod(name, genericParameterCount, bindingAttr, binder, CallingConventions.Any, types, modifiers);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, int genericParameterCount, BindingFlags bindingAttr, Binder? binder, CallingConventions callConvention, Type[] types, ParameterModifier[]? modifiers)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -662,15 +698,20 @@ public partial class Type : IReflect
         return GetMethodImpl(name, genericParameterCount, bindingAttr, binder, callConvention, types, modifiers);
     }
 
-    protected virtual MethodInfo? GetMethodImpl(string name, int genericParameterCount, BindingFlags bindingAttr, Binder? binder, CallingConventions callConvention, Type[]? types, ParameterModifier[]? modifiers) => throw UnsupportedMemberLookup();
+    protected virtual MethodInfo? GetMethodImpl(string name, int genericParameterCount, BindingFlags bindingAttr, Binder? binder, CallingConventions callConvention, Type[]? types, ParameterModifier[]? modifiers) =>
+        MarkedMemberLookup.GetMethod(this, name, genericParameterCount, bindingAttr, binder, callConvention, types, modifiers);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo[] GetMethods() => GetMethods(DefaultLookup);
 
-    public virtual MethodInfo[] GetMethods(BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public virtual MethodInfo[] GetMethods(BindingFlags bindingAttr) => MarkedMemberLookup.GetMethods(this, bindingAttr);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public Type? GetNestedType(string name) => GetNestedType(name, DefaultLookup);
 
     // NetWasm: matched by the Name the type-symbols sidecar supplies; unavailable without the names.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public virtual Type? GetNestedType(string name, BindingFlags bindingAttr)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -688,10 +729,12 @@ public partial class Type : IReflect
         return match;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public Type[] GetNestedTypes() => GetNestedTypes(DefaultLookup);
 
     // NetWasm: the nested type definitions the program has whose declaring type is this type's
     // definition, from the type table, in type ID order; one nothing in the program uses is not there.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public virtual Type[] GetNestedTypes(BindingFlags bindingAttr)
     {
         bool publicTypes = (bindingAttr & BindingFlags.Public) != 0;
@@ -751,11 +794,14 @@ public partial class Type : IReflect
         return GetPropertyImpl(name, bindingAttr, binder, returnType, types, modifiers);
     }
 
-    protected virtual PropertyInfo? GetPropertyImpl(string name, BindingFlags bindingAttr, Binder? binder, Type? returnType, Type[]? types, ParameterModifier[]? modifiers) => throw UnsupportedMemberLookup();
+    protected virtual PropertyInfo? GetPropertyImpl(string name, BindingFlags bindingAttr, Binder? binder, Type? returnType, Type[]? types, ParameterModifier[]? modifiers) =>
+        MarkedMemberLookup.GetProperty(this, name, bindingAttr, binder, returnType, types, modifiers);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public PropertyInfo[] GetProperties() => GetProperties(DefaultLookup);
 
-    public virtual PropertyInfo[] GetProperties(BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public virtual PropertyInfo[] GetProperties(BindingFlags bindingAttr) => MarkedMemberLookup.GetProperties(this, bindingAttr);
 
     public virtual MemberInfo[] GetDefaultMembers() => throw UnsupportedMemberLookup();
 
@@ -773,6 +819,6 @@ public partial class Type : IReflect
 
     internal const BindingFlags DefaultLookup = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public;
 
-    private static PlatformNotSupportedException UnsupportedMemberLookup() => new(
-        "Runtime member lookup is unavailable because reflection metadata is not deployed.");
+    private PlatformNotSupportedException UnsupportedMemberLookup() => new(
+        "Runtime member lookup is unavailable because reflection metadata is not deployed for '" + this + "'.");
 }

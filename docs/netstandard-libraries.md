@@ -29,8 +29,10 @@ it, keeps working. The families a library meets most often:
   `GetTypeInfo()` discovery, a type's `Assembly` and attribute flags, custom attribute queries whose target is found
   at run time, and `Type.GetType(string)`. Attribute queries the compiler can bound, a `GetMethod`, `GetProperty` or
   `GetField` on a `typeof(T)` receiver whose name (and flags, parameter types or return type) are constants, and type
-  names read from a `Type` value, are supported; the same lookups on a `Type` from `obj.GetType()`, an argument or a
-  field throw. See the [support status](support-status.md). `Activator.CreateInstance(Type)` and its overloads with
+  names read from a `Type` value, are supported. Member lookups on any other `Type` (from `obj.GetType()`, an argument
+  or a field) answer for the members .NET's trimming annotations (`[DynamicallyAccessedMembers]`,
+  `[DynamicDependency]`) mark on that type, as a trimmed desktop app keeps them; on a type no annotation marks they
+  throw. See the [support status](support-status.md). `Activator.CreateInstance(Type)` and its overloads with
   constructor arguments work for the types the program marks with `[DynamicallyAccessedMembers]` constructor
   annotations or `[DynamicDependency]`, as in a Native AOT app
   ([creating instances by type](support-status.md#creating-instances-by-type)); a library that creates objects from a

@@ -138,6 +138,7 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Metadata.DynamicDependencyReader",
         "NetWasm.Compiler.Metadata.DynamicallyAccessedMembersReader",
         "NetWasm.Compiler.Metadata.ParameterFactsReader",
+        "NetWasm.Compiler.Metadata.ReflectableMembers",
         "NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportAddressRedirector",
         "NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportForwarderBodyBuilder",
         "NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.RuntimeAsyncMemberResolver",

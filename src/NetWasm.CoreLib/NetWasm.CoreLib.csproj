@@ -168,6 +168,7 @@
     <Compile Include="Reflection/MarkedMembers.cs" />
     <Compile Include="Reflection/MarkedConstructorBinding.cs" />
     <Compile Include="DefaultBinder.cs" />
+    <Compile Include="Reflection/MarkedMemberLookup.cs" />
     <Compile Include="Reflection/ParameterModifier.cs" />
     <Compile Include="Reflection/Metadata/AssemblyExtensions.cs" />
     <Compile Include="Reflection/Metadata/MetadataUpdateHandlerAttribute.cs" />

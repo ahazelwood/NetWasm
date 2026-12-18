@@ -28,27 +28,28 @@ namespace NetWasm.Compiler.Analysis.Activation;
 internal sealed class MarkedMemberTableReducer(
     ICalledMethodResolver calls,
     MarkedMemberPlaceholders placeholders,
-    AnnotatedConstructorTypes annotated,
+    MarkedTypes annotated,
     MarkedConstructorTable constructors,
     INullableTypeResolver nullableTypes,
     Func<ConstantTypeCode, CliTypeIdentity> primitives,
-    CliTypeIdentity missing,
     IAttributeQueryBodyRewriter bodies,
+    MarkedMemberList lists,
+    CliTypeIdentity objectType,
     MarkedMethodDescriptorSet descriptors) : IReachableProgramReducer
 {
     private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly MarkedMemberPlaceholders _placeholders = placeholders ??
         throw new ArgumentNullException(nameof(placeholders));
-    private readonly AnnotatedConstructorTypes _annotated = annotated ??
-        throw new ArgumentNullException(nameof(annotated));
+    private readonly MarkedTypes _annotated = annotated ?? throw new ArgumentNullException(nameof(annotated));
     private readonly MarkedConstructorTable _constructors = constructors ??
         throw new ArgumentNullException(nameof(constructors));
     private readonly INullableTypeResolver _nullableTypes = nullableTypes ??
         throw new ArgumentNullException(nameof(nullableTypes));
     private readonly Func<ConstantTypeCode, CliTypeIdentity> _primitives = primitives ??
         throw new ArgumentNullException(nameof(primitives));
-    private readonly CliTypeIdentity _missing = missing ?? throw new ArgumentNullException(nameof(missing));
     private readonly IAttributeQueryBodyRewriter _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
+    private readonly MarkedMemberList _lists = lists ?? throw new ArgumentNullException(nameof(lists));
+    private readonly CliTypeIdentity _objectType = objectType ?? throw new ArgumentNullException(nameof(objectType));
     private readonly MarkedMethodDescriptorSet _descriptors = descriptors ??
         throw new ArgumentNullException(nameof(descriptors));
 
@@ -87,11 +88,27 @@ internal sealed class MarkedMemberTableReducer(
     // Every marked type's constructors, and the value types they take that are not primitives.
     private Tables Build(ReachableProgram program)
     {
-        var types = _annotated.Find(program)
-            .Where(type => _constructors.Tabled(type.Type))
+        var marked = _annotated.Find(program);
+        var types = marked
+            .Where(type => type.MarksConstructors && _constructors.Tabled(type.Type))
             .Select(type => (type.Type, Constructors: _constructors.Constructors(type)))
             .ToImmutableArray();
+        var members = marked
+            .Where(type => _lists.Listed(type.Type))
+            .Select(type => (type.Type, type.Members, Entries: _lists.Entries(type)))
+            .ToImmutableArray();
         var all = types.SelectMany(type => type.Constructors).ToImmutableArray();
+        // The members whose parameters IsParamArray and DefaultValue answer for: the constructors CreateInstance binds
+        // and the methods and constructors the member lists hold, whose lookups bind them the same way.
+        var binding = all
+            .Concat(members.SelectMany(type => type.Entries)
+                .Where(entry => entry.Kind is MarkedMemberKind.Method or MarkedMemberKind.Constructor)
+                .Select(entry => entry.Value)
+                .OfType<MarkedMemberValue.Method>()
+                .Select(method => _constructors.Facts(method.Value)))
+            .Where(method => method.ParamArray || method.HasDefaults)
+            .DistinctBy(method => method.Method.CanonicalName)
+            .ToImmutableArray();
         _descriptors.Add(all.Select(constructor => constructor.Method));
         var values = all
             .SelectMany(constructor => constructor.Method.Signature.ParameterSignatureTypes)
@@ -103,8 +120,10 @@ internal sealed class MarkedMemberTableReducer(
             .OrderBy(type => type.CanonicalName, StringComparer.Ordinal)
             .ToImmutableArray();
         var key = string.Join(";", types.Select(type => type.Type.CanonicalName + "=" +
-            string.Join(",", type.Constructors.Select(constructor => constructor.Method.CanonicalName))));
-        return new(types, all, values, key);
+            string.Join(",", type.Constructors.Select(constructor => constructor.Method.CanonicalName)))) + "|" +
+            string.Join(";", members.Select(type => type.Type.CanonicalName + "=" + type.Members + ":" +
+                string.Join(",", type.Entries.Select(entry => entry.Kind + "/" + entry.Flags + "/" + entry.Value))));
+        return new(types, all, binding, values, members, key);
     }
 
     private bool IsNullable(CliTypeIdentity type) => _nullableTypes.Resolve(type) is not null;
@@ -124,6 +143,7 @@ internal sealed class MarkedMemberTableReducer(
                 MarkedMemberPlaceholderKind.Constructor => Constructor(placeholder, tables, nextLocal),
                 MarkedMemberPlaceholderKind.IsParamArray => IsParamArray(placeholder, tables, nextLocal),
                 MarkedMemberPlaceholderKind.DefaultValue => DefaultValue(placeholder, tables, nextLocal),
+                MarkedMemberPlaceholderKind.Members => Members(placeholder, tables, nextLocal),
                 _ => Value(placeholder, tables, nextLocal),
             };
             replacements.Add(instruction.Offset, fragment);
@@ -157,13 +177,68 @@ internal sealed class MarkedMemberTableReducer(
         return fragment.Build(placeholder.ArgumentTypes);
     }
 
-    // method -> bool: whether it is a marked constructor whose last parameter is a params array.
+    // type -> object: the marked type's member list (MarkedMemberList) as an object[] whose first element is a string:
+    // four chars holding the type's mask a byte each, low first, then one char per following element, its kind << 7 |
+    // its BindingFlags (and NamedOnly). Each other element loads its member: a method's, constructor's or field's
+    // descriptor, a property's first accessor's, an event's adder, remover and raiser, a nested type. The Type itself for
+    // a type no annotation marks. A char never reaches the surrogate range: a byte, or at most 0x7FF.
+    private AttributeCilFragment Members(MarkedMemberPlaceholder placeholder, Tables tables, int firstLocal)
+    {
+        var fragment = new ActivationFragmentBuilder();
+        var type = firstLocal;
+        fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(type));
+        foreach (var (candidate, mask, entries) in tables.Members)
+        {
+            var toNext = fragment.Compare(type, candidate);
+            fragment.Emit(CilOperation.LoadInt32, new CilOperand.ConstantI4(entries.Length + 1));
+            fragment.Emit(CilOperation.NewArray, new CilOperand.TypeIdentity(_objectType));
+            var header = new System.Text.StringBuilder(4 + entries.Length);
+            for (var shift = 0; shift < 32; shift += 8)
+            {
+                header.Append((char)((mask >> shift) & 0xFF));
+            }
+            foreach (var entry in entries)
+            {
+                header.Append((char)((int)entry.Kind << 7 | entry.Flags));
+            }
+            Store(fragment, 0, () => fragment.Emit(CilOperation.LoadString, new CilOperand.UserString(header.ToString())));
+            for (var index = 0; index < entries.Length; index++)
+            {
+                switch (entries[index].Value)
+                {
+                    case MarkedMemberValue.Method method:
+                        Store(fragment, index + 1, () => fragment.LoadMethod(method.Value));
+                        break;
+                    case MarkedMemberValue.Field field:
+                        Store(fragment, index + 1, () => fragment.LoadField(field.Value));
+                        break;
+                    case MarkedMemberValue.Nested nested:
+                        Store(fragment, index + 1, () => fragment.LoadType(nested.Value));
+                        break;
+                }
+            }
+            fragment.Exit(toNext);
+        }
+        fragment.Emit(CilOperation.LoadLocal, new CilOperand.Index(type));
+        return fragment.Build(placeholder.ArgumentTypes);
+    }
+
+    // array -> array: stores what load pushes at the index.
+    private static void Store(ActivationFragmentBuilder fragment, int index, Action load)
+    {
+        fragment.Emit(CilOperation.Duplicate, new CilOperand.None());
+        fragment.Emit(CilOperation.LoadInt32, new CilOperand.ConstantI4(index));
+        load();
+        fragment.Emit(CilOperation.StoreArrayElementReference, new CilOperand.None());
+    }
+
+    // method -> bool: whether it is a marked constructor or listed method whose last parameter is a params array.
     private static AttributeCilFragment IsParamArray(MarkedMemberPlaceholder placeholder, Tables tables, int firstLocal)
     {
         var fragment = new ActivationFragmentBuilder();
         var method = firstLocal;
         fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(method));
-        foreach (var constructor in tables.Constructors.Where(constructor => constructor.ParamArray))
+        foreach (var constructor in tables.Binding.Where(constructor => constructor.ParamArray))
         {
             var toNext = fragment.CompareMethod(method, constructor.Method);
             fragment.Emit(CilOperation.LoadInt32, new CilOperand.ConstantI4(1));
@@ -173,16 +248,21 @@ internal sealed class MarkedMemberTableReducer(
         return fragment.Build(placeholder.ArgumentTypes);
     }
 
-    // method, index -> object: a marked constructor's parameter's default constant, boxed as the Constant table types
-    // it; typeof(Missing) for [Optional] without one; the method itself for a parameter without either.
+    // method, index, optional -> object: a marked constructor's or listed method's parameter's default constant, boxed
+    // as the Constant table types it; the caller's optional argument (Missing.Value) for [Optional] without one; the
+    // method itself for a parameter without either. Missing.Value comes in as an argument because this body is
+    // rewritten: a comparison with typeof(Missing) in it, folded before the program first made Missing, would stay
+    // folded (TypeSwitchFolder).
     private AttributeCilFragment DefaultValue(MarkedMemberPlaceholder placeholder, Tables tables, int firstLocal)
     {
         var fragment = new ActivationFragmentBuilder();
         var method = firstLocal;
         var index = firstLocal + 1;
+        var optional = firstLocal + 2;
+        fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(optional));
         fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(index));
         fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(method));
-        foreach (var constructor in tables.Constructors.Where(constructor => constructor.HasDefaults))
+        foreach (var constructor in tables.Binding.Where(constructor => constructor.HasDefaults))
         {
             var toNextMethod = fragment.CompareMethod(method, constructor.Method);
             for (var position = 0; position < constructor.Defaults.Length; position++)
@@ -193,7 +273,7 @@ internal sealed class MarkedMemberTableReducer(
                     continue;
                 }
                 var toNext = fragment.CompareIndex(index, position);
-                LoadDefault(fragment, value);
+                LoadDefault(fragment, value, optional);
                 fragment.Exit(toNext);
             }
             fragment.Emit(CilOperation.LoadLocal, new CilOperand.Index(method));
@@ -203,11 +283,11 @@ internal sealed class MarkedMemberTableReducer(
         return fragment.Build(placeholder.ArgumentTypes);
     }
 
-    private void LoadDefault(ActivationFragmentBuilder fragment, ParameterDefault value)
+    private void LoadDefault(ActivationFragmentBuilder fragment, ParameterDefault value, int optional)
     {
         if (value.Kind == ParameterDefaultKind.Optional)
         {
-            fragment.LoadType(_missing);
+            fragment.Emit(CilOperation.LoadLocal, new CilOperand.Index(optional));
             return;
         }
         switch (value.Value)
@@ -289,7 +369,9 @@ internal sealed class MarkedMemberTableReducer(
     private sealed record Tables(
         ImmutableArray<(CliTypeIdentity Type, ImmutableArray<MarkedConstructor> Constructors)> Types,
         ImmutableArray<MarkedConstructor> Constructors,
+        ImmutableArray<MarkedConstructor> Binding,
         ImmutableArray<CliTypeIdentity> Values,
+        ImmutableArray<(CliTypeIdentity Type, int Mask, ImmutableArray<MarkedMemberEntry> Entries)> Members,
         string Key);
 }
 
@@ -347,6 +429,7 @@ internal enum MarkedMemberPlaceholderKind
     IsParamArray,
     DefaultValue,
     Value,
+    Members,
 }
 
 // A MarkedMembers placeholder, by its definition, and the types of its arguments, which its fragment keeps in locals.
@@ -355,6 +438,6 @@ internal sealed record MarkedMemberPlaceholder(MarkedMemberPlaceholderKind Kind,
 
 internal sealed class MarkedMemberPlaceholders(ImmutableArray<MarkedMemberPlaceholder> placeholders)
 {
-    internal MarkedMemberPlaceholder? Find(EntityKey method) =>
+    public MarkedMemberPlaceholder? Find(EntityKey method) =>
         placeholders.FirstOrDefault(placeholder => placeholder.Method == method);
 }

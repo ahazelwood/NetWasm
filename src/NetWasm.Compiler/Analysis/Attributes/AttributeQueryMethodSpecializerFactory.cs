@@ -116,6 +116,8 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             objectIdentity, attributeIdentity,
             assemblies is null || moduleType is null ? null : typeIdentities.GetTypeIdentity(moduleType.Key));
         var graphs = new ControlFlowGraphBuilderFactory().Create();
+        // A type definition's members as reflection lists them, for the marked members' tables.
+        var reflectable = new ReflectableMembersFactory().Create(metadata);
         var stacks = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator())
             .Create(typeRepository, fieldRepository, methodRepository);
         var provenance = new AttributeProvenanceAnalyzer(calls, types,
@@ -188,12 +190,13 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             var annotations = new DynamicallyAccessedMembersReaderFactory().Create(metadata);
             // The activation and marked-member analyses read each site in the IL that wrote it, the same at every level.
             var originals = new Activation.OriginalBodyReader(new CalleeMethodBodyReader(methodBodies), graphs, stacks);
-            var annotated = new Activation.AnnotatedConstructorTypes(calls, annotations, originals,
+            var annotated = new Activation.MarkedTypes(calls, annotations, originals,
                 new Activation.AsWrittenMethodFinder(), types,
                 new Activation.AnnotationSources(annotations, new AnnotatedTypeFinderFactory().Create(metadata),
                     new DynamicDependencyReaderFactory().Create(metadata),
                     new Activation.ConstantTypeNames(metadata.Types, typeIdentities, attributeType.Key.Assembly),
-                    typeDefinitions, methodRepository, typeIdentities, baseTypes, relationships));
+                    typeDefinitions, methodRepository, typeIdentities, baseTypes, relationships, reflectable),
+                baseTypes);
             var activations = new Activation.AnnotatedActivationReducer(calls, Placeholder(direct), Placeholder(remaining),
                 construction, Instance(notAnnotated), annotated,
                 new ActivatorConstructionClassifier(typeDefinitions, methodRepository, methodInstances, symbols),
@@ -209,7 +212,7 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         // library with Activator and without it does not match the compiler, and the build fails rather than leaving
         // those calls without their tables.
         (Constants.IReachableProgramReducer, Activation.IMarkedMethodDescriptors) MarkedMembers(
-            Activation.AnnotatedConstructorTypes annotated)
+            Activation.MarkedTypes annotated)
         {
             if (metadata.Types.Where(type => type.Key.Assembly == attributeType.Key.Assembly &&
                     type.FullName == "System.Reflection.MarkedMembers").Take(2).ToArray() is not [var table])
@@ -222,14 +225,18 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                 Placeholder(Activation.MarkedMemberPlaceholderKind.Constructor, "Constructor"),
                 Placeholder(Activation.MarkedMemberPlaceholderKind.IsParamArray, "IsParamArray"),
                 Placeholder(Activation.MarkedMemberPlaceholderKind.DefaultValue, "Default"),
-                Placeholder(Activation.MarkedMemberPlaceholderKind.Value, "Value")]);
-            var missing = typeIdentities.GetTypeIdentity(CoreLibType("System.Reflection.Missing").Key);
+                Placeholder(Activation.MarkedMemberPlaceholderKind.Value, "Value"),
+                Placeholder(Activation.MarkedMemberPlaceholderKind.Members, "Members")]);
+            var delegates = new DelegateTypeRecognizer(typeDefinitions, baseTypes);
             var descriptors = new Activation.MarkedMethodDescriptorSet();
             return (new Activation.MarkedMemberTableReducer(calls, placeholders, annotated,
                 new Activation.MarkedConstructorTable(typeDefinitions, methodRepository, methodInstances, symbols,
-                    new DelegateTypeRecognizer(typeDefinitions, baseTypes),
+                    delegates,
                     new ParameterFactsReaderFactory().Create(metadata)),
-                new NullableTypeResolver(), Primitive, missing, bodies, descriptors),
+                new NullableTypeResolver(), Primitive, bodies,
+                new Activation.MarkedMemberList(typeDefinitions, baseTypes, methodInstances, symbols, methodRepository,
+                    delegates, reflectable, typeIdentities, fieldRepository, typeFinder.FindType("System.Object").Key.Assembly),
+                objectIdentity, descriptors),
                 new Activation.MarkedMethodDescriptors(descriptors));
 
             Activation.MarkedMemberPlaceholder Placeholder(Activation.MarkedMemberPlaceholderKind kind, string name)

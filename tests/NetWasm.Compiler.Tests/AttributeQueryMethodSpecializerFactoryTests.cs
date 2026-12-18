@@ -195,21 +195,21 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         Assert.Equal("System.Activator needs exactly one System.Reflection.MarkedMembers", error.Diagnostic.Message);
     }
 
-    // With MarkedMembers, its four placeholders are contract members, one reducer writes the tables, and the planner
+    // With MarkedMembers, its five placeholders are contract members, one reducer writes the tables, and the planner
     // reads the descriptors they hold.
     [Fact]
     public void MarkedMembersResolveTheirContractMembers()
     {
-        using var fixture = new Fixture(activatorMembers: 4, markedMembers: 4);
+        using var fixture = new Fixture(activatorMembers: 4, markedMembers: 5);
 
         var services = fixture.Services();
 
         var reducer = Assert.IsType<NetWasm.Compiler.Analysis.Activation.MarkedMemberTableReducer>(services.MarkedMembers);
         Assert.IsType<NetWasm.Compiler.Analysis.Activation.MarkedMethodDescriptors>(services.MarkedMethodDescriptors);
         Assert.False(services.MarkedMethodDescriptors.Contains(fixture.AnyMethodInstance()));
-        Assert.Equal(["Constructor", "Default", "IsParamArray", "Value"],
+        Assert.Equal(["Constructor", "Default", "IsParamArray", "Members", "Value"],
             fixture.MethodResolutions.Select(method => method.Name)
-                .Where(name => name is "Constructor" or "Default" or "IsParamArray" or "Value")
+                .Where(name => name is "Constructor" or "Default" or "IsParamArray" or "Members" or "Value")
                 .Order(StringComparer.Ordinal));
     }
 
@@ -218,6 +218,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     [InlineData(1, "'IsParamArray'")]
     [InlineData(2, "'Default'")]
     [InlineData(3, "'Value'")]
+    [InlineData(4, "'Members'")]
     public void MarkedMembersNeedTheirContractMembers(int members, string member)
     {
         using var fixture = new Fixture(activatorMembers: 4, markedMembers: members);
@@ -295,15 +296,14 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             }
             if (markedMembers >= 0)
             {
-                // MarkedMembers' placeholders (int32 stands in for their parameters' types), and Missing, whose Type an
-                // [Optional] parameter's default answers with.
-                AddType("System.Reflection", "Missing");
+                // MarkedMembers' placeholders (int32 stands in for their parameters' types).
                 AddType("System.Reflection", "MarkedMembers",
                 [
                     .. markedMembers >= 1 ? [("Constructor", true, 2)] : Array.Empty<(string, bool, int)>(),
                     .. markedMembers >= 2 ? [("IsParamArray", true, 1)] : Array.Empty<(string, bool, int)>(),
-                    .. markedMembers >= 3 ? [("Default", true, 2)] : Array.Empty<(string, bool, int)>(),
+                    .. markedMembers >= 3 ? [("Default", true, 3)] : Array.Empty<(string, bool, int)>(),
                     .. markedMembers >= 4 ? [("Value", true, 2)] : Array.Empty<(string, bool, int)>(),
+                    .. markedMembers >= 5 ? [("Members", true, 1)] : Array.Empty<(string, bool, int)>(),
                 ]);
             }
             var image = new BlobBuilder();
@@ -391,7 +391,8 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         {
             var method = GetMethod(new(source, metadataToken));
             if (methodDisplayName is "get_Assembly" or "GetEntryAssembly" or "Find" or "ConstructAnnotated" or
-                "CreateAnnotatedInstance" or "NotAnnotated" or "Constructor" or "IsParamArray" or "Default" or "Value")
+                "CreateAnnotatedInstance" or "NotAnnotated" or "Constructor" or "IsParamArray" or "Default" or "Value" or
+                "Members")
             {
                 // The methods a query on an assembly known only at run time calls to reach the Assembly it compares with,
                 // and Activator's placeholders and failure, whose instances the activation reducer keeps.

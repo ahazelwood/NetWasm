@@ -10,15 +10,16 @@ using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.Activation;
 
-// Strategy: the types .NET's trimming annotations mark for their constructors other than through a value, as the trimmer
+// Strategy: the types .NET's trimming annotations mark for their members other than through a value, as the trimmer
 // marks them:
 // - a generic argument for a generic parameter annotated [DynamicallyAccessedMembers], in a method the program runs or a
 //   type it has (and the types nested in those arguments);
 // - every allocated type deriving from or implementing a type annotated on its declaration, so that GetType() of any of
 //   its instances names a marked type (a generic annotated class is matched along the base chain; an annotated generic
 //   interface is not followed, a difference noted in support-status);
-// - the members a reachable method's [DynamicDependency] names: a kind of member for a type, or one constructor by its
-//   documentation signature ("#ctor", "#ctor(System.Int32,System.String)"), on a type named by its name and assembly,
+// - the members a reachable method's [DynamicDependency] names: a kind of member for a type, or members by their
+//   documentation signature ("#ctor", "#ctor(System.Int32,System.String)", "Name", "Name(System.Int32)"), on a type
+//   named by its name and assembly,
 //   by a typeof, or the method's own type. A parameter written in a form TypeName does not read (a generic argument in
 //   braces) matches nothing.
 // Constant type names resolve at build time (ConstantTypeNames).
@@ -31,19 +32,17 @@ internal sealed class AnnotationSources(
     IMethodRepository methods,
     ITypeIdentityResolver identities,
     IBaseTypeResolver baseTypes,
-    ITypeRelationshipClassifier relationships)
+    ITypeRelationshipClassifier relationships,
+    IReflectableMembers members)
 {
-    private const int Constructors = AnnotatedConstructorType.PublicParameterlessConstructor |
-        AnnotatedConstructorType.PublicConstructors | AnnotatedConstructorType.NonPublicConstructors;
-
     public ConstantTypeNames Names => names;
 
-    internal IEnumerable<AnnotatedConstructorType> Find(ReachableProgram program, IEnumerable<MethodInstanceModel> reached)
+    internal IEnumerable<MarkedType> Find(ReachableProgram program, IEnumerable<MethodInstanceModel> reached)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(reached);
         var methodsReached = reached.ToArray();
-        var found = new List<AnnotatedConstructorType>();
+        var found = new List<MarkedType>();
         var instantiations = new HashSet<CliTypeIdentity>();
         foreach (var method in methodsReached)
         {
@@ -71,9 +70,9 @@ internal sealed class AnnotationSources(
         return found;
     }
 
-    private static void Mark(List<AnnotatedConstructorType> found, CliTypeIdentity type, int members)
+    private static void Mark(List<MarkedType> found, CliTypeIdentity type, int members)
     {
-        if ((members & Constructors) != 0 && !type.ContainsGenericParameters)
+        if (members != 0 && !type.ContainsGenericParameters)
         {
             found.Add(new(type, members));
         }
@@ -98,11 +97,11 @@ internal sealed class AnnotationSources(
 
     // Each allocated class or struct that has an annotated type among its bases or interfaces, with that annotation: a
     // non-generic one by assignment compatibility, a generic class along the base chain.
-    private IEnumerable<AnnotatedConstructorType> Derived(ReachableProgram program)
+    private IEnumerable<MarkedType> Derived(ReachableProgram program)
     {
         var marks = annotatedTypes.Find()
             .Select(key => (Type: identities.GetTypeIdentity(key), Members: annotations.Read(AnnotationSite.Type(key))))
-            .Where(mark => (mark.Members & Constructors) != 0)
+            .Where(mark => mark.Members != 0)
             .Select(mark => (mark.Type, mark.Members, typeDefinitions.ResolveTypeIdentity(mark.Type).GenericArity == 0))
             .ToArray();
         if (marks.Length == 0)
@@ -136,7 +135,7 @@ internal sealed class AnnotationSources(
     }
 
     // The constructors and kinds of member a method's [DynamicDependency] attributes name.
-    private IEnumerable<AnnotatedConstructorType> Dependencies(MethodInstanceModel method)
+    private IEnumerable<MarkedType> Dependencies(MethodInstanceModel method)
     {
         foreach (var dependency in dependencies.Read(method.Definition.Key))
         {
@@ -151,7 +150,7 @@ internal sealed class AnnotationSources(
             }
             if (dependency.Signature is null)
             {
-                if ((dependency.MemberTypes & Constructors) != 0)
+                if (dependency.MemberTypes != 0)
                 {
                     yield return new(type, dependency.MemberTypes);
                 }
@@ -161,6 +160,11 @@ internal sealed class AnnotationSources(
             if (!named.IsEmpty)
             {
                 yield return new(type, 0) { Named = named };
+            }
+            var byName = NamedMembers(type, dependency.Signature, caller);
+            if (!byName.IsEmpty)
+            {
+                yield return new(type, 0) { NamedMembers = byName };
             }
         }
     }
@@ -197,6 +201,44 @@ internal sealed class AnnotationSources(
         return [.. constructors
             .Where(method => method.Signature.ParameterSignatureTypes.SequenceEqual(parameters.Select(type => type!)))
             .Select(method => method.Key)];
+    }
+
+    // The methods, fields, properties and events of the type a documentation signature names by name: "Name" alone
+    // names every member so called (every overload), "Name(System.Int32)" the methods whose parameters it lists. A
+    // property or event is named by its first accessor, as its member list keys it.
+    private ImmutableHashSet<EntityKey> NamedMembers(CliTypeIdentity type, string signature, AssemblyIdentity caller)
+    {
+        var open = signature.IndexOf('(');
+        var name = open < 0 ? signature : signature[..open];
+        if (name is "#ctor" or ".ctor" or "#cctor" or ".cctor" || open >= 0 && !signature.EndsWith(')'))
+        {
+            return [];
+        }
+        var definition = typeDefinitions.ResolveTypeIdentity(type);
+        var listed = members.Read(definition.Key);
+        if (open >= 0)
+        {
+            var list = signature[(open + 1)..^1];
+            var parameters = list.Length == 0
+                ? []
+                : Split(list).Select(parameter => names.Resolve(parameter, caller)).ToArray();
+            if (parameters.Any(parameter => parameter is null))
+            {
+                return [];
+            }
+            return [.. listed.Methods
+                .Where(method => method.Name == name)
+                .Select(method => methods.GetMethod(method.Key))
+                .Where(method => method.Signature.ParameterSignatureTypes.SequenceEqual(parameters.Select(type => type!)))
+                .Select(method => method.Key)];
+        }
+        return [.. listed.Methods.Where(method => method.Name == name && (method.Attributes & 0x1000) == 0)
+                .Select(method => method.Key)
+            .Concat(listed.Fields.Where(field => field.Name == name).Select(field => field.Key))
+            .Concat(listed.Properties.Where(property => property.Name == name)
+                .Select(property => property.Getter ?? property.Setter).OfType<EntityKey>())
+            .Concat(listed.Events.Where(@event => @event.Name == name)
+                .Select(@event => @event.Adder).OfType<EntityKey>())];
     }
 
     // A parameter list's entries, split at the commas outside brackets.

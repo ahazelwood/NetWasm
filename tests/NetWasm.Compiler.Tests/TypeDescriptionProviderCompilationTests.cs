@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -8,20 +9,33 @@ namespace NetWasm.Compiler.Tests;
 
 public sealed class TypeDescriptionProviderCompilationTests
 {
+    // Every level a program ships at gives the same answers (OptimizationLevels.Every).
     [Theory]
-    [InlineData(WasmTarget.Wasm32)]
-    [InlineData(WasmTarget.Wasm64)]
-    public void CallerProvidersPreserveForwardingAndDefaultContracts(WasmTarget target)
+    [MemberData(nameof(Levels))]
+    public void CallerProvidersPreserveForwardingAndDefaultContracts(WasmTarget target, FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileSource("ProviderFixture", Source);
-        var result = NetWasmCompiler.Compile(new(assembly, [assets.CoreLib], "ProviderFixture.EntryPoint",
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "ProviderFixture.EntryPoint",
             "Run", [new("run", "ProviderFixture.EntryPoint", "Run")], Target: target,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
-            WitWorld: "netwasm:platform/platform@1.0.0"));
+            WitWorld: "netwasm:platform/platform@1.0.0") with
+        {
+            Optimization = optimization,
+        });
         CompilerTestSupport.ValidateWithNode(result.ApplicationModule, assets.Directory);
         Assert.Equal(42, CompilerTestSupport.ExecuteWithStandardWasiNode(result.ApplicationModule,
             assets.Directory, 41, target, result.StaticDataEnd));
+    }
+
+    public static TheoryData<WasmTarget, FinalWasmOptimization> Levels()
+    {
+        var data = new TheoryData<WasmTarget, FinalWasmOptimization>();
+        foreach (var (target, optimization) in OptimizationLevels.Every)
+        {
+            data.Add(target, optimization);
+        }
+        return data;
     }
 
     private const string Source = """
@@ -80,9 +94,9 @@ public sealed class TypeDescriptionProviderCompilationTests
                 var activationNull=0;try{Activator.CreateInstance((Type)null,new object[0]);}catch(ArgumentNullException e){if(e.ParamName=="type")activationNull++;}if(activationNull!=1)return 11;
                 // A runtime type is its own runtime type, as on .NET 11: the type table answers Type.Assembly.
                 if(!ReferenceEquals(empty.GetRuntimeType(typeof(object)),typeof(object)))return 12;
-                var boundaries=0;
-                try{empty.CreateInstance(null,typeof(object),null,null);}catch(PlatformNotSupportedException){boundaries++;}
-                return boundaries==1?42:9;
+                // CreateInstance's objectType is annotated for public constructors, so object's is kept and runs, as on .NET 11.
+                if(empty.CreateInstance(null,typeof(object),null,null)?.GetType()!=typeof(object))return 9;
+                return 42;
             }
         }
         """;
