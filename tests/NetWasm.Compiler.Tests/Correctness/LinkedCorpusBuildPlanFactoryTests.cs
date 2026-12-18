@@ -40,7 +40,7 @@ public sealed class LinkedCorpusBuildPlanFactoryTests
             new[] { LinkedCorpusBuildStage.NativeRuntime, LinkedCorpusBuildStage.Merge, LinkedCorpusBuildStage.ValidateMerged },
             plan.Steps.Take(3).Select(step => step.Stage));
         var native = plan.Steps[0].Process;
-        Assert.Equal("bash", native.FileName);
+        Assert.Equal(BashLocator.Resolve(), native.FileName);
         Assert.Equal(
             new[] { Path.Combine(request.RepositoryRoot, "eng", "build-netwasm-runtime.sh"),
                 "--collector", "compact",
