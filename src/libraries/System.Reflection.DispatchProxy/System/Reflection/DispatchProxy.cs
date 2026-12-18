@@ -1,6 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Reflection.DispatchProxy/src/System/Reflection/DispatchProxy.cs
 // NetWasm adaptations: .NET emits each proxy type at run time (DispatchProxyGenerator). NetWasm writes them when it
 // compiles the program instead, one sealed class per (interface, proxy base) pair the program creates a proxy for, so
 // both Create methods ask DispatchProxyGenerator for the class the compiler wrote; see that file.
@@ -43,6 +43,9 @@ namespace System.Reflection
         public static T Create<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TProxy>()
             where TProxy : DispatchProxy
         {
+            // NetWasm: upstream calls CreateProxyInstance(typeof(TProxy), typeof(T), "T", "TProxy"). The generic placeholder
+            // names the pair in its type arguments, so the compiler finds it at every optimization level without following
+            // the two Type values, and lowers it to the pair's checks and construction.
             return (T)DispatchProxyGenerator.CreateProxy<T, TProxy>(typeof(T));
         }
 

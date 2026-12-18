@@ -12,8 +12,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.DispatchProxies;
 
-// Strategy: the (interface, proxy type) pairs a program passes to DispatchProxy.Create(Type, Type), read with phase A's
-// type sets (TypeSetFlow): each call's two arguments as the sets of Types that reach them (typeof constants, both arms
+// The (interface, proxy type) pairs a program passes to DispatchProxy.Create(Type, Type), read with the
+// type sets of TypeSetFlow: each call's two arguments as the sets of Types that reach them (typeof constants, both arms
 // of a conditional, locals, static Type fields, arrays of typeofs, Type.GetType of a constant name), and every pairing
 // of the two. An argument the walk cannot follow adds nothing: Create throws PlatformNotSupportedException for a pair no
 // call names.
@@ -32,7 +32,7 @@ internal sealed class DispatchProxyTypeFlow(
     // Every pair any round found: a call an optimization later removes was still written, so the set only grows.
     private readonly HashSet<(CliTypeIdentity Interface, CliTypeIdentity Proxy)> _pairs = [];
 
-    public ImmutableArray<(CliTypeIdentity Interface, CliTypeIdentity Proxy)> Find(IReadOnlyList<ManagedMethodBody> methods)
+    internal ImmutableArray<(CliTypeIdentity Interface, CliTypeIdentity Proxy)> Find(IReadOnlyList<ManagedMethodBody> methods)
     {
         ArgumentNullException.ThrowIfNull(methods);
         lock (_pairs)

@@ -13,7 +13,7 @@ using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.DispatchProxies;
 
-// Strategy: what DispatchProxy.Create does for one (interface, proxy base) pair, decided when the program is compiled:
+// What DispatchProxy.Create does for one (interface, proxy base) pair, decided when the program is compiled:
 // .NET's checks in its order (DispatchProxyGenerator.GenerateProxyType: the interface type must be an interface, the
 // base neither sealed nor abstract, with a public parameterless constructor), then the class to write: the interface and
 // its base interfaces, and of each the methods .NET's generator overrides, every virtual method that is not final (an
@@ -29,7 +29,7 @@ internal sealed class DispatchProxyPlanner(
 {
     private readonly Dictionary<(CliTypeIdentity Interface, CliTypeIdentity Base), DispatchProxyPlan> _plans = [];
 
-    public DispatchProxyPlan Plan(CliTypeIdentity interfaceType, CliTypeIdentity baseType)
+    internal DispatchProxyPlan Plan(CliTypeIdentity interfaceType, CliTypeIdentity baseType)
     {
         lock (_plans)
         {
@@ -43,7 +43,7 @@ internal sealed class DispatchProxyPlanner(
     }
 
     // Whether a type is DispatchProxy or derives from it: Create(Type, Type) checks that before anything else.
-    public bool DerivesFromDispatchProxy(CliTypeIdentity type)
+    internal bool DerivesFromDispatchProxy(CliTypeIdentity type)
     {
         if (!Named(type))
         {
@@ -60,7 +60,7 @@ internal sealed class DispatchProxyPlanner(
     }
 
     // The interfaces a proxy for the interface implements: its base interfaces, then itself.
-    public ImmutableArray<CliTypeIdentity> Interfaces(CliTypeIdentity interfaceType)
+    internal ImmutableArray<CliTypeIdentity> Interfaces(CliTypeIdentity interfaceType)
     {
         var all = new List<CliTypeIdentity>();
         var seen = new HashSet<CliTypeIdentity>();

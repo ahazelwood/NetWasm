@@ -17,7 +17,7 @@ internal sealed class DispatchProxyFragmentBuilder
     private readonly List<int> _toEnd = [];
     private readonly List<List<int>> _cases = [];
 
-    public int Emit(CilOperation operation, CilOperand operand)
+    internal int Emit(CilOperation operation, CilOperand operand)
     {
         var offset = _instructions.Count;
         _instructions.Add(new(offset, offset + 1, operation, operand));
@@ -25,7 +25,7 @@ internal sealed class DispatchProxyFragmentBuilder
     }
 
     // Opens a case: the comparisons that fail it skip to its end.
-    public int Case()
+    internal int Case()
     {
         _cases.Add([]);
         return _cases.Count - 1;
@@ -33,7 +33,7 @@ internal sealed class DispatchProxyFragmentBuilder
 
     // Whether local `type` is the candidate's Type object, by reference, as RuntimeType objects are unique; the case
     // ends here when it is not.
-    public void Compare(int type, CliTypeIdentity candidate, int @case)
+    internal void Compare(int type, CliTypeIdentity candidate, int @case)
     {
         Emit(CilOperation.LoadLocal, new CilOperand.Index(type));
         LoadType(candidate);
@@ -42,14 +42,14 @@ internal sealed class DispatchProxyFragmentBuilder
     }
 
     // typeof(type), as the Type object.
-    public void LoadType(CliTypeIdentity type)
+    internal void LoadType(CliTypeIdentity type)
     {
         Emit(CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(type));
         Emit(CilOperation.MaterializeType, new CilOperand.TypeIdentity(type));
     }
 
     // Ends a case: a match goes to the end, and its failed comparisons land after it.
-    public void Exit(int @case)
+    internal void Exit(int @case)
     {
         _toEnd.Add(Emit(CilOperation.Branch, new CilOperand.BranchTarget(0)));
         foreach (var branch in _cases[@case])
@@ -58,7 +58,7 @@ internal sealed class DispatchProxyFragmentBuilder
         }
     }
 
-    public AttributeCilFragment Build(ImmutableArray<CliTypeIdentity> localTypes)
+    internal AttributeCilFragment Build(ImmutableArray<CliTypeIdentity> localTypes)
     {
         foreach (var branch in _toEnd)
         {

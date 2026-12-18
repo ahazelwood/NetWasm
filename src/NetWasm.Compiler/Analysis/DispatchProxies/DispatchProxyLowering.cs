@@ -28,12 +28,13 @@ internal static class DispatchProxyLowering
         ICalledMethodResolver calls,
         ITypeOperandResolver typeOperands)
     {
-        if (metadata.Types.FirstOrDefault(type => type.FullName == "System.Reflection.DispatchProxyGenerator") is not { } generator ||
-            metadata.Types.FirstOrDefault(type => type.Key.Assembly == generator.Key.Assembly &&
-                type.FullName == "System.Reflection.DispatchProxy") is not { } dispatchProxy)
+        // No generator: the program does not reference NetWasm's System.Reflection.DispatchProxy, so there is nothing to lower.
+        if (metadata.Types.FirstOrDefault(type => type.FullName == "System.Reflection.DispatchProxyGenerator") is not { } generator)
         {
             return null;
         }
+        var dispatchProxy = metadata.Types.ContractMember(type => type.Key.Assembly == generator.Key.Assembly &&
+            type.FullName == "System.Reflection.DispatchProxy", "System.Reflection.DispatchProxy", "type");
         var members = generator.Methods.Select(methodRepository.GetMethod).ToArray();
         var genericPlaceholder = members.ContractMember(method => method.Name == "CreateProxy" && method.GenericArity == 2,
             "System.Reflection.DispatchProxyGenerator", "CreateProxy", "generic method");

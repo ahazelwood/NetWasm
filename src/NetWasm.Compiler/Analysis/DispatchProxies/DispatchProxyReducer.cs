@@ -12,7 +12,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.DispatchProxies;
 
-// Mediator: answers DispatchProxy.Create in the settled program. DispatchProxy reaches two placeholder calls.
+// Answers DispatchProxy.Create in the settled program. DispatchProxy reaches two placeholder calls.
 // - CreateProxy<T, TProxy>() becomes, for its pair, the construction of the class the compiler wrote, or the check the
 //   pair fails, thrown as .NET throws it (DispatchProxyGenerator.InvalidGeneric), or, for a pair whose interface no
 //   class can implement (DispatchProxyPlanner.Writable), NotCompiled.
@@ -36,6 +36,16 @@ internal sealed class DispatchProxyReducer(
     DispatchProxyRuntime runtime,
     IAttributeQueryBodyRewriter bodies) : IReachableProgramReducer
 {
+    private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
+    private readonly EntityKey _genericPlaceholder = genericPlaceholder;
+    private readonly DispatchProxyTypePlaceholder _typePlaceholder = typePlaceholder ?? throw new ArgumentNullException(nameof(typePlaceholder));
+    private readonly MethodInstanceModel _invalidGeneric = invalidGeneric ?? throw new ArgumentNullException(nameof(invalidGeneric));
+    private readonly MethodInstanceModel _notCompiled = notCompiled ?? throw new ArgumentNullException(nameof(notCompiled));
+    private readonly DispatchProxyPlanner _planner = planner ?? throw new ArgumentNullException(nameof(planner));
+    private readonly DispatchProxyTypeFlow _typeFlow = typeFlow ?? throw new ArgumentNullException(nameof(typeFlow));
+    private readonly DispatchProxyGeneratedClasses _generated = generated ?? throw new ArgumentNullException(nameof(generated));
+    private readonly DispatchProxyRuntime _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
+    private readonly IAttributeQueryBodyRewriter _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
     private readonly Dictionary<string, LoweredBody> _lowered = new(StringComparer.Ordinal);
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
@@ -63,29 +73,29 @@ internal sealed class DispatchProxyReducer(
 
         // Every pair the program reaches, from both placeholders.
         var genericPairs = sources.SelectMany(source => GenericPairs(source.Source)).Distinct().ToArray();
-        var typePairs = sources.Any(source => CallsTypePlaceholder(source.Source)) ? typeFlow.Find(methods) : [];
+        var typePairs = sources.Any(source => CallsTypePlaceholder(source.Source)) ? _typeFlow.Find(methods) : [];
         var typeCases = typePairs
-            .Where(pair => planner.DerivesFromDispatchProxy(pair.Proxy))
-            .Select(pair => (pair.Interface, pair.Proxy, Plan: planner.Plan(pair.Interface, pair.Proxy)))
+            .Where(pair => _planner.DerivesFromDispatchProxy(pair.Proxy))
+            .Select(pair => (pair.Interface, pair.Proxy, Plan: _planner.Plan(pair.Interface, pair.Proxy)))
             .ToArray();
-        var needed = genericPairs.Where(pair => planner.Plan(pair.Interface, pair.Proxy).Verdict == DispatchProxyVerdict.Valid)
+        var needed = genericPairs.Where(pair => _planner.Plan(pair.Interface, pair.Proxy).Verdict == DispatchProxyVerdict.Valid)
             .Concat(typeCases.Where(pair => pair.Plan.Verdict == DispatchProxyVerdict.Valid)
                 .Select(pair => (pair.Interface, pair.Proxy)))
             .Distinct().ToArray();
-        if (needed.Any(pair => generated.Constructor(pair.Interface, pair.Proxy) is null))
+        if (needed.Any(pair => _generated.Constructor(pair.Interface, pair.Proxy) is null))
         {
-            throw new DispatchProxyAssemblyRequired(Assembly(needed.Union(generated.Pairs)));
+            throw new DispatchProxyAssemblyRequired(Assembly(needed.Union(_generated.Pairs)));
         }
 
         // The cases a Type placeholder compares with: each pair's class, then each proxy type without a constructor.
         var constructed = typeCases.Where(pair => pair.Plan.Verdict == DispatchProxyVerdict.Valid)
-            .Select(pair => (pair.Interface, pair.Proxy, Constructor: generated.Constructor(pair.Interface, pair.Proxy)!))
+            .Select(pair => (pair.Interface, pair.Proxy, Constructor: _generated.Constructor(pair.Interface, pair.Proxy)!))
             .ToImmutableArray();
         var withoutConstructor = typeCases.Where(pair => pair.Plan.Verdict == DispatchProxyVerdict.NoDefaultConstructor)
             .Select(pair => pair.Proxy).Distinct().OrderBy(type => type.CanonicalName, StringComparer.Ordinal)
             .ToImmutableArray();
         var key = string.Join(",", constructed.Select(pair => pair.Interface.CanonicalName + "|" + pair.Proxy.CanonicalName)) +
-            ";" + string.Join(",", withoutConstructor.Select(type => type.CanonicalName)) + ";" + generated.Version;
+            ";" + string.Join(",", withoutConstructor.Select(type => type.CanonicalName)) + ";" + _generated.Version;
 
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
         foreach (var (method, source) in sources)
@@ -111,8 +121,8 @@ internal sealed class DispatchProxyReducer(
             .ThenBy(pair => pair.Proxy.CanonicalName, StringComparer.Ordinal)
             .ToArray();
         var classes = ordered.Select((pair, index) =>
-            planner.Plan(pair.Interface, pair.Proxy).Class! with { Name = "generatedProxy_" + (index + 1) });
-        return DispatchProxyAssemblyWriter.Write([.. classes], runtime);
+            _planner.Plan(pair.Interface, pair.Proxy).Class! with { Name = "generatedProxy_" + (index + 1) });
+        return DispatchProxyAssemblyWriter.Write([.. classes], _runtime);
     }
 
     private CilMethodBody Lower(CilMethodBody body,
@@ -123,16 +133,16 @@ internal sealed class DispatchProxyReducer(
         var nextLocal = body.Locals.Length;
         foreach (var instruction in body.Instructions)
         {
-            if (calls.Called(instruction) is not { } called)
+            if (_calls.Called(instruction) is not { } called)
             {
                 continue;
             }
             AttributeCilFragment fragment;
-            if (called.Definition.Key == genericPlaceholder && Pair(called) is { } pair)
+            if (called.Definition.Key == _genericPlaceholder && Pair(called) is { } pair)
             {
                 fragment = Generic(pair.Interface, pair.Proxy);
             }
-            else if (called.Definition.Key == typePlaceholder.Method)
+            else if (called.Definition.Key == _typePlaceholder.Method)
             {
                 fragment = ByType(constructed, withoutConstructor, nextLocal);
             }
@@ -143,7 +153,7 @@ internal sealed class DispatchProxyReducer(
             replacements.Add(instruction.Offset, fragment);
             nextLocal += fragment.LocalTypes.Length;
         }
-        return bodies.Rewrite(body, replacements.ToImmutable()) with { OptimizesAgain = true };
+        return _bodies.Rewrite(body, replacements.ToImmutable()) with { OptimizesAgain = true };
     }
 
     // interfaceType -> object: the pair's construction, or its failure. The argument is typeof(T), which the pair names.
@@ -151,16 +161,16 @@ internal sealed class DispatchProxyReducer(
     {
         var fragment = new DispatchProxyFragmentBuilder();
         fragment.Emit(CilOperation.Pop, new CilOperand.None());
-        var plan = planner.Plan(interfaceType, proxyType);
+        var plan = _planner.Plan(interfaceType, proxyType);
         switch (plan.Verdict)
         {
             case DispatchProxyVerdict.Valid:
-                fragment.Emit(CilOperation.NewObject, new CilOperand.MethodInstance(generated.Constructor(interfaceType, proxyType)!));
+                fragment.Emit(CilOperation.NewObject, new CilOperand.MethodInstance(_generated.Constructor(interfaceType, proxyType)!));
                 break;
             case DispatchProxyVerdict.NotWritable:
                 fragment.LoadType(interfaceType);
                 fragment.LoadType(proxyType);
-                fragment.Emit(CilOperation.Call, new CilOperand.MethodInstance(notCompiled));
+                fragment.Emit(CilOperation.Call, new CilOperand.MethodInstance(_notCompiled));
                 fragment.Emit(CilOperation.Throw, new CilOperand.None());
                 break;
             default:
@@ -172,7 +182,7 @@ internal sealed class DispatchProxyReducer(
                     _ => 3,
                 }));
                 fragment.LoadType(plan.Verdict == DispatchProxyVerdict.NotInterface ? interfaceType : proxyType);
-                fragment.Emit(CilOperation.Call, new CilOperand.MethodInstance(invalidGeneric));
+                fragment.Emit(CilOperation.Call, new CilOperand.MethodInstance(_invalidGeneric));
                 fragment.Emit(CilOperation.Throw, new CilOperand.None());
                 break;
         }
@@ -206,14 +216,14 @@ internal sealed class DispatchProxyReducer(
             fragment.Exit(next);
         }
         fragment.Emit(CilOperation.LoadNull, new CilOperand.None());
-        return fragment.Build(typePlaceholder.ArgumentTypes);
+        return fragment.Build(_typePlaceholder.ArgumentTypes);
     }
 
     private IEnumerable<(CliTypeIdentity Interface, CliTypeIdentity Proxy)> GenericPairs(CilMethodBody body)
     {
         foreach (var instruction in body.Instructions)
         {
-            if (calls.Called(instruction) is { } called && called.Definition.Key == genericPlaceholder &&
+            if (_calls.Called(instruction) is { } called && called.Definition.Key == _genericPlaceholder &&
                 Pair(called) is { } pair)
             {
                 yield return pair;
@@ -229,12 +239,12 @@ internal sealed class DispatchProxyReducer(
             : (called.MethodArguments[0], called.MethodArguments[1]);
 
     private bool Calls(CilMethodBody body) => body.Instructions.Any(instruction =>
-        calls.Called(instruction) is { } called &&
-        (called.Definition.Key == genericPlaceholder && Pair(called) is not null ||
-            called.Definition.Key == typePlaceholder.Method));
+        _calls.Called(instruction) is { } called &&
+        (called.Definition.Key == _genericPlaceholder && Pair(called) is not null ||
+            called.Definition.Key == _typePlaceholder.Method));
 
     private bool CallsTypePlaceholder(CilMethodBody body) => body.Instructions.Any(instruction =>
-        calls.Calls(instruction, typePlaceholder.Method));
+        _calls.Calls(instruction, _typePlaceholder.Method));
 
     private sealed record LoweredBody(CilMethodBody Source, CilMethodBody Body, string Cases);
 }

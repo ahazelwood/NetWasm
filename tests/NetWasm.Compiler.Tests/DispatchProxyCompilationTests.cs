@@ -974,15 +974,7 @@ public sealed class DispatchProxyCompilationTests
     public static TheoryData<WasmTarget, FinalWasmOptimization, int> Cases()
     {
         var data = new TheoryData<WasmTarget, FinalWasmOptimization, int>();
-        foreach (var (target, optimization) in new[]
-        {
-            (WasmTarget.Wasm32, FinalWasmOptimization.O0),
-            (WasmTarget.Wasm64, FinalWasmOptimization.O0),
-            (WasmTarget.Wasm32, FinalWasmOptimization.O1),
-            (WasmTarget.Wasm32, FinalWasmOptimization.O3),
-            (WasmTarget.Wasm32, FinalWasmOptimization.Os),
-            (WasmTarget.Wasm32, FinalWasmOptimization.Oz),
-        })
+        foreach (var (target, optimization) in OptimizationLevels.Every)
         {
             for (var input = 0; input < Groups.Length; input++)
             {
@@ -1013,15 +1005,7 @@ public sealed class DispatchProxyCompilationTests
     public static TheoryData<WasmTarget, FinalWasmOptimization, int> SecurityCases()
     {
         var data = new TheoryData<WasmTarget, FinalWasmOptimization, int>();
-        foreach (var (target, optimization) in new[]
-        {
-            (WasmTarget.Wasm32, FinalWasmOptimization.O0),
-            (WasmTarget.Wasm64, FinalWasmOptimization.O0),
-            (WasmTarget.Wasm32, FinalWasmOptimization.O1),
-            (WasmTarget.Wasm32, FinalWasmOptimization.O3),
-            (WasmTarget.Wasm32, FinalWasmOptimization.Os),
-            (WasmTarget.Wasm32, FinalWasmOptimization.Oz),
-        })
+        foreach (var (target, optimization) in OptimizationLevels.Every)
         {
             for (var input = 100; input <= 108; input++)
             {
@@ -1063,15 +1047,21 @@ public sealed class DispatchProxyCompilationTests
     }
 
     // A MethodInfo from a typeof lookup, cast and read beside a DispatchProxy subclass that calls its own Invoke: the
-    // program compiles and answers at every level, as on .NET (the harness's breakdown bench, which stopped the compile
-    // with NW1011).
+    // program compiles and answers at every level, as on .NET. The lookup's descriptor code is first reached after a
+    // reduction, which is where a typeof fold made earlier can go stale (NW1011).
+    public static TheoryData<WasmTarget, FinalWasmOptimization> Levels()
+    {
+        var data = new TheoryData<WasmTarget, FinalWasmOptimization>();
+        foreach (var (target, optimization) in OptimizationLevels.Every)
+        {
+            data.Add(target, optimization);
+        }
+        return data;
+    }
+
     [Theory]
-    [InlineData(FinalWasmOptimization.O0)]
-    [InlineData(FinalWasmOptimization.O1)]
-    [InlineData(FinalWasmOptimization.O3)]
-    [InlineData(FinalWasmOptimization.Os)]
-    [InlineData(FinalWasmOptimization.Oz)]
-    public void AMethodInfoFromATypeofLookupCompilesBesideAProxyType(FinalWasmOptimization optimization)
+    [MemberData(nameof(Levels))]
+    public void AMethodInfoFromATypeofLookupCompilesBesideAProxyType(WasmTarget target, FinalWasmOptimization optimization)
     {
         const string source = """
             using System;
@@ -1100,15 +1090,15 @@ public sealed class DispatchProxyCompilationTests
             }
             """;
         using var assets = TestAssets.Create();
-        var assembly = assets.CompileSource($"ProxyLookup{optimization}", source);
-        var options = CreateReactorOptions(assets, assembly, "Lookup.EntryPoint", "Run", WasmTarget.Wasm32);
+        var assembly = assets.CompileSource($"ProxyLookup{target}{optimization}", source);
+        var options = CreateReactorOptions(assets, assembly, "Lookup.EntryPoint", "Run", target);
         var result = NetWasmCompiler.Compile(options with
         {
             ReferencePaths = [.. TestAssets.WithFrameworkReferences(assembly, options.ReferencePaths)],
             Optimization = optimization,
         });
 
-        Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 41, WasmTarget.Wasm32,
+        Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 41, target,
             result.StaticDataEnd));
     }
 
@@ -1122,7 +1112,22 @@ public sealed class DispatchProxyCompilationTests
         Assert.InRange(perMethod.WithoutCustomSections, 1, PerMethodBound);
     }
 
-    // Measured at Oz without custom sections (2026-12-15): 639.25 bytes per pair (its class, constructor and the
+    // A proxy costs what its own pair needs: unrelated interfaces with the same members, and classes implementing them,
+    // add nothing to it. The cost is compared within a few bytes, since a larger module can widen an index's encoding.
+    [Fact]
+    public void AProxyCostsNoMoreBesideUnrelatedTypesWithTheSameMembers()
+    {
+        long Cost(int unrelated) =>
+            PayToPlaySize.WithoutCustomSections(CompileSized(Sized(1, 4, create: true, unused: false, unrelated))).Length -
+            PayToPlaySize.WithoutCustomSections(CompileSized(Sized(1, 4, create: false, unused: false, unrelated))).Length;
+
+        var alone = Cost(0);
+        var beside = Cost(8);
+        TestContext.Current.TestOutputHelper?.WriteLine($"proxy cost alone {alone}, beside 8 unrelated types {beside}");
+        Assert.InRange(beside, alone - 16, alone + 16);
+    }
+
+    // Measured at Oz without custom sections: 639.25 bytes per pair (its class, constructor and the
     // Create case), 475.875 per method (boxing the arguments, the descriptor load, the Invoke call and the unboxing).
     // Raw, with the name section: 881.75 and 534.875.
     private const double PerPairBound = 800;
@@ -1137,10 +1142,20 @@ public sealed class DispatchProxyCompilationTests
     }
 
     // pairs interfaces of `methods` methods each, a proxy for each (one proxy base), and a call to each method.
-    private static string Sized(int pairs, int methods, bool create, bool unused)
+    // unrelated: interfaces with the same members, each implemented by a plain class the program calls directly, which
+    // no Create names.
+    private static string Sized(int pairs, int methods, bool create, bool unused, int unrelated = 0)
     {
         var members = string.Join(" ", Enumerable.Range(0, methods).Select(index => $"int M{index}(int value);"));
-        var interfaces = string.Join("\n", Enumerable.Range(0, pairs).Select(index => $"public interface I{index} {{ {members} }}"));
+        var interfaces = string.Join("\n", Enumerable.Range(0, pairs).Select(index => $"public interface I{index} {{ {members} }}")) +
+            "\n" + string.Join("\n", Enumerable.Range(0, unrelated).Select(index =>
+                $"public interface U{index} {{ {members} }}\n" +
+                $"public sealed class C{index} : U{index} {{ " +
+                string.Join(" ", Enumerable.Range(0, methods).Select(method => $"public int M{method}(int value) => value + {index};")) +
+                " }"));
+        var direct = string.Join("\n", Enumerable.Range(0, unrelated).Select(index =>
+            $"U{index} u{index} = new C{index}();\n" +
+            string.Join("\n", Enumerable.Range(0, methods).Select(method => $"total += u{index}.M{method}(input);"))));
         var calls = string.Join("\n", Enumerable.Range(0, pairs).Select(index =>
             $"var p{index} = DispatchProxy.Create<I{index}, Proxy>();\n" +
             string.Join("\n", Enumerable.Range(0, methods).Select(method => $"total += p{index}.M{method}(input);"))));
@@ -1162,6 +1177,7 @@ public sealed class DispatchProxyCompilationTests
                 public static int Run(int input)
                 {
                     var total = (int)new Proxy().Call(input);
+                    {{direct}}
                     {{(create ? calls : "")}}
                     return total;
                 }

@@ -70,7 +70,8 @@ public sealed class MemberDescriptorDataBuilderTests
         var int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
         var declaring = CliTypeIdentity.Named(Assembly, "Fixtures", "Owner", false);
         var generic = new MethodDefinitionModel(Key(0x06000009), DeclaringTypeKey, "Pair", true,
-            MethodSignatureModel.Create(int32, int32), RelativeVirtualAddress: 1) { GenericArity = 2 };
+            MethodSignatureModel.Create(int32, int32), RelativeVirtualAddress: 1)
+        { GenericArity = 2 };
         var plain = generic with { Name = "Plain", GenericArity = 0 };
         RuntimeMemberDescriptorFlags Flags(MethodDefinitionModel definition, params CliTypeIdentity[] arguments) =>
             MemberDescriptorDataBuilder.GenericFlags(new(definition, declaring, [.. arguments], definition.Signature));

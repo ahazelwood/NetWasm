@@ -302,7 +302,7 @@ internal sealed class RuntimeMethodInfo : MethodInfo
     internal int GenericArity => (Flags >> RuntimeMemberFlags.GenericArityShift) & 0xFF;
 
     // Hook: the type arguments of a generic method instantiated at run time (MakeGenericMethod), which no descriptor
-    // lists. Phase C fills it in; until then there are none.
+    // lists. NetWasm makes no generic method at run time yet, so there are none.
     private static Type[]? MadeArguments(RuntimeMethodInfo method) => null;
 
     // RuntimeMethodInfo.ToString: "Int32 Add(Int32, System.String)", and a closed generic method's type arguments by

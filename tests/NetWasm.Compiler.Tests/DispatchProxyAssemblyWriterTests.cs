@@ -182,20 +182,49 @@ public sealed class DispatchProxyAssemblyWriterTests
         Assert.True(File.Exists(path));
     }
 
-    // A defect that kept asking would not repeat for ever.
+    // Each repeat grows the assembly, so the repeats need no cap: a program that keeps finding pairs repeats until it has
+    // them all, however many repeats that takes.
     [Fact]
-    public void TheRepeatsAreBounded()
+    public void EveryRepeatThatGrowsTheAssemblyIsCompiled()
     {
-        var script = Enumerable.Range(0, DispatchProxyRecompilingExecutor.MaximumRepeats + 1)
-            .Select(index => (object)new DispatchProxyAssemblyRequired([5, 5, (byte)index])).ToArray();
+        const int repeats = 40;
+        var script = Enumerable.Range(0, repeats)
+            .Select(index => (object)new DispatchProxyAssemblyRequired([5, 5, (byte)index]))
+            .Append(new CompilationOutcome(null, null!)).ToArray();
         var directory = Path.Combine(Path.GetTempPath(), "netwasm-dispatch-proxy-tests-" + Guid.NewGuid().ToString("N"));
         try
         {
             var executor = new ScriptedExecutor(script);
-            var options = new CompilerOptions("App.dll", [], "Program", "Main", []) { };
-            Assert.Throws<DispatchProxyAssemblyRequired>(() =>
+            var options = new CompilerOptions("App.dll", [], "Program", "Main", []);
+            new DispatchProxyRecompilingExecutor(executor).Execute(options with { IntermediateOutputPath = directory });
+            Assert.Equal(repeats + 1, executor.Calls.Count);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    // A repeat that asks for an assembly it asked for before, the last one or an earlier one, would go round for ever: a
+    // compiler defect, reported as NW1011.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void ARepeatThatAsksForAnAssemblyAgainIsACompilerDefect(int calls)
+    {
+        var script = calls == 2
+            ? new object[] { new DispatchProxyAssemblyRequired([5, 6]), new DispatchProxyAssemblyRequired([5, 6]) }
+            : [new DispatchProxyAssemblyRequired([5, 6]), new DispatchProxyAssemblyRequired([5, 7]),
+                new DispatchProxyAssemblyRequired([5, 6])];
+        var directory = Path.Combine(Path.GetTempPath(), "netwasm-dispatch-proxy-tests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var executor = new ScriptedExecutor(script);
+            var options = new CompilerOptions("App.dll", [], "Program", "Main", []);
+            var failure = Assert.Throws<CompilerException>(() =>
                 new DispatchProxyRecompilingExecutor(executor).Execute(options with { IntermediateOutputPath = directory }));
-            Assert.Equal(DispatchProxyRecompilingExecutor.MaximumRepeats + 1, executor.Calls.Count);
+            Assert.Equal(DiagnosticCode.CompilerInvariant, failure.Diagnostic.Code);
+            Assert.Equal(calls, executor.Calls.Count);
         }
         finally
         {

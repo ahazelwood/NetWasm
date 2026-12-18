@@ -36,7 +36,9 @@ it, keeps working. The families a library meets most often:
   constructor arguments work for the types the program marks with `[DynamicallyAccessedMembers]` constructor
   annotations or `[DynamicDependency]`, as in a Native AOT app
   ([creating instances by type](support-status.md#creating-instances-by-type)); a library that creates objects from a
-  `Type` it is given works when that parameter carries the annotation. Newtonsoft.Json is the common case: it
+  `Type` it is given works when that parameter carries the annotation. A `DispatchProxy` works for each interface and
+  proxy type the program passes to `DispatchProxy.Create`, as `typeof` constants or values the compiler can follow
+  ([proxies](support-status.md#proxies-dispatchproxy)); a pair read from configuration throws. Newtonsoft.Json is the common case: it
   builds, but it finds an object's properties and constructors at run time, and its `JsonWriter` reads
   `JsonToken`'s fields the same way when first used, so serializing objects and writing any JSON throw. Use
   System.Text.Json with source generation instead.

@@ -58,7 +58,7 @@ internal sealed class DispatchProxyGeneratedClasses
     public string Version { get; }
 
     // The constructor of the pair's class, or null when the loaded assembly has none.
-    public MethodInstanceModel? Constructor(CliTypeIdentity interfaceType, CliTypeIdentity proxyType) =>
+    internal MethodInstanceModel? Constructor(CliTypeIdentity interfaceType, CliTypeIdentity proxyType) =>
         _constructors.GetValueOrDefault(Key(proxyType, _planner.Interfaces(interfaceType)));
 
     private static string Key(CliTypeIdentity baseType, IEnumerable<CliTypeIdentity> interfaces) =>

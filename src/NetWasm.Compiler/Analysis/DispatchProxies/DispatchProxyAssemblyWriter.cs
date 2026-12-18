@@ -43,7 +43,7 @@ internal static class DispatchProxyAssemblyWriter
         private readonly Dictionary<CliTypeIdentity, EntityHandle> _tokens = [];
         private MethodBodyStreamEncoder _bodies;
 
-        public byte[] Write(ImmutableArray<DispatchProxyClass> classes)
+        internal byte[] Write(ImmutableArray<DispatchProxyClass> classes)
         {
             _bodies = new MethodBodyStreamEncoder(_il);
             _metadata.AddModule(0, _metadata.GetOrAddString(AssemblyName + ".dll"),
