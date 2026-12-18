@@ -102,7 +102,11 @@ def select_classes(
 def load_timing_weights(
     path: Path,
     method_counts: Counter[str],
+    test_cases: dict[str, list[str]] | None = None,
 ) -> tuple[dict[str, float], int]:
+    """A method weighs its recorded duration; with test_cases, one that has per-case history weighs only the cases
+    that were discovered, because a narrower corpus profile than the history's (Fast against the full matrix) runs
+    fewer cells of a theory than the history summed."""
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
@@ -139,6 +143,26 @@ def load_timing_weights(
     seconds_per_case = sum(item[0] for item in known.values()) / sum(
         item[1] for item in known.values()
     )
+    if test_cases is not None:
+        recorded = value.get("cases")
+        if isinstance(recorded, dict):
+            for method_name in list(known):
+                names = test_cases.get(method_name, [])
+                durations = [
+                    recorded[name]
+                    for name in names
+                    if isinstance(recorded.get(name), (int, float))
+                    and not isinstance(recorded[name], bool)
+                    and math.isfinite(recorded[name])
+                    and recorded[name] > 0
+                ]
+                if durations:
+                    unrecorded = len(names) - len(durations)
+                    known[method_name] = (
+                        float(sum(durations))
+                        + unrecorded * known[method_name][0] / known[method_name][1],
+                        known[method_name][1],
+                    )
     weights = {
         method_name: known[method_name][0]
         if method_name in known
@@ -388,7 +412,8 @@ def main() -> int:
         case_weights: dict[str, float] | None = None
         fallback_methods = len(method_counts)
         if args.timings is not None:
-            weights, fallback_methods = load_timing_weights(args.timings, method_counts)
+            weights, fallback_methods = load_timing_weights(
+                args.timings, method_counts, test_cases)
             case_weights = load_case_timing_weights(args.timings)
         method_weights = weights or {
             name: float(count) for name, count in method_counts.items()

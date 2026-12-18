@@ -182,6 +182,87 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
             self.assertNotEqual(0, stale.returncode)
             self.assertIn("names classes with no discovered tests", stale.stderr)
 
+    # The pull request tier's history leaves out the other classes, which would all fall back to an average, so a
+    # run of the whole suite is planned from the full history, and a run of the listed classes from the tier's own.
+    def test_plans_each_run_from_the_history_that_records_its_classes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = self.create_source(root)
+            dotnet = self.create_fake_dotnet(root)
+            eng = source / "eng"
+            classes = root / "pr-tier.txt"
+            classes.write_text(
+                "NetWasm.Compiler.Tests.AlphaTests\nNetWasm.Compiler.Tests.GammaTests\n",
+                encoding="utf-8",
+            )
+
+            (eng / "compiler-test-durations.json").unlink()
+            whole = self.run_script(source, root / "whole", dotnet)
+            self.assertEqual(0, whole.returncode, whole.stdout + whole.stderr)
+            self.assertIn("from 5 methods", whole.stdout)
+            self.assertIn("(0 methods use discovered-case timing fallback)", whole.stdout)
+
+            self.create_source(root / "tier")
+            source = root / "tier" / "source"
+            (source / "eng" / "compiler-test-full-durations.json").unlink()
+            tier = self.run_script(source, root / "tier-results", dotnet, "--classes", str(classes))
+            self.assertEqual(0, tier.returncode, tier.stdout + tier.stderr)
+            self.assertIn("from 3 methods", tier.stdout)
+            self.assertIn("(0 methods use discovered-case timing fallback)", tier.stdout)
+
+    # The full history is checked in, so a run without it is a broken checkout: it stops before any shard starts and
+    # names the file rather than planning the suite from guesses.
+    def test_rejects_a_missing_empty_or_malformed_full_history(self):
+        for name, content, message in (
+            ("missing", None, "Cannot read compiler-test timing history"),
+            ("empty", "", "Cannot read compiler-test timing history"),
+            ("truncated", "{", "Cannot read compiler-test timing history"),
+            ("not UTF-8", b"\xff\xfe{", "Cannot read compiler-test timing history"),
+            ("not an object", "[]", "unsupported schema"),
+            ("old schema", json.dumps({"schemaVersion": 2, "methods": {}, "cases": {}}), "unsupported schema"),
+            ("no methods", json.dumps({"schemaVersion": 3, "cases": {}}), "no method map"),
+            ("unrelated", json.dumps({"schemaVersion": 3, "methods": {
+                "NetWasm.Compiler.Tests.RemovedTests.Run": {"cases": 1, "durationSeconds": 1.0},
+            }, "cases": {}}), "matches no discovered test methods"),
+            ("invalid method", json.dumps({"schemaVersion": 3, "methods": {
+                "NetWasm.Compiler.Tests.AlphaTests.First": {"cases": 1, "durationSeconds": -1.0},
+            }, "cases": {}}), "Invalid timing history"),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                source = self.create_source(root)
+                dotnet = self.create_fake_dotnet(root)
+                history = source / "eng" / "compiler-test-full-durations.json"
+                if content is None:
+                    history.unlink()
+                elif isinstance(content, bytes):
+                    history.write_bytes(content)
+                else:
+                    history.write_text(content, encoding="utf-8")
+                results = root / "results"
+
+                completed = self.run_script(source, results, dotnet)
+
+                self.assertEqual(2, completed.returncode, completed.stdout + completed.stderr)
+                self.assertIn(message, completed.stderr)
+                if content is None:
+                    self.assertIn("compiler-test-full-durations.json", completed.stderr)
+                self.assertFalse(list(results.glob("shard-*")))
+
+    @staticmethod
+    def run_script(source: Path, results: Path, dotnet: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable, str(SCRIPT),
+                "--source", str(source),
+                "--results-directory", str(results),
+                "--dotnet", str(dotnet),
+                "--shard-count", "2",
+                *arguments,
+            ],
+            capture_output=True, text=True, check=False,
+        )
+
     def test_waits_for_all_shards_and_reports_a_failure(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -318,7 +399,16 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
                 ("Delta", "Run", 1, 1),
             )
         }
+        # As in the repository: the pull request tier's history records only its classes, the full history all.
+        pull_request_tier = {
+            name: timing for name, timing in methods.items()
+            if ".AlphaTests." in name or ".GammaTests." in name
+        }
         (eng / "compiler-test-durations.json").write_text(
+            json.dumps({"schemaVersion": 3, "methods": pull_request_tier, "cases": {}}),
+            encoding="utf-8",
+        )
+        (eng / "compiler-test-full-durations.json").write_text(
             json.dumps({"schemaVersion": 3, "methods": methods, "cases": {}}),
             encoding="utf-8",
         )
