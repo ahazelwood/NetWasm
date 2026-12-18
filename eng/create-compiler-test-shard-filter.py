@@ -153,6 +153,7 @@ def load_timing_weights(
                     for name in names
                     if isinstance(recorded.get(name), (int, float))
                     and not isinstance(recorded[name], bool)
+                    and math.isfinite(recorded[name])
                     and recorded[name] > 0
                 ]
                 if durations:
