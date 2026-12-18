@@ -127,16 +127,17 @@ internal sealed class MemberExecutionPlanValidator(INullableTypeResolver nullabl
         }
     }
 
+    // A nullable result is boxed as its underlying scalar or struct; a nullable over anything else has no box, and
+    // passing it on as a struct would box the Nullable<T> itself.
     private void ValidateResultType(CliTypeIdentity type)
     {
-        if (type.StackKind == CliValueKind.ValueType &&
-            !type.ContainsGenericParameters &&
-            _nullableTypes.Resolve(type) is
-            {
-                StackKind:
-                CliValueKind.I4 or CliValueKind.I8 or CliValueKind.F4 or CliValueKind.F8
-            })
+        if (type.StackKind == CliValueKind.ValueType && _nullableTypes.Resolve(type) is { } underlying)
         {
+            if (underlying.StackKind is not (CliValueKind.I4 or CliValueKind.I8 or CliValueKind.F4 or CliValueKind.F8 or
+                CliValueKind.ValueType))
+            {
+                throw RuntimeContract($"bounded member execution cannot box a nullable of '{underlying.StackKind}'");
+            }
             return;
         }
         ValidateValueKind(type.StackKind);

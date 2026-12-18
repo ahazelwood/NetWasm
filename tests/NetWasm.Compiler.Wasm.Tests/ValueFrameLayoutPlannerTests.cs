@@ -434,8 +434,10 @@ public sealed class ValueFrameLayoutPlannerTests
         Assert.Empty(values.Requests);
     }
 
+    // A member call's nullable struct may hold references: they are in the scratch only from the callee's return to
+    // their copy into a box allocated before the call, and nothing allocates between, so the scratch needs no roots.
     [Fact]
-    public void MemberScratchRejectsResultsThatWouldRequireManagedRoots()
+    public void MemberScratchHoldsNullableResultsThatCarryReferences()
     {
         var fixture = new PlannerFixture();
         var nullable = NullableType(CliTypeIdentity.Named(Assembly, "Test", "ReferenceValue", true));
@@ -450,13 +452,11 @@ public sealed class ValueFrameLayoutPlannerTests
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
 
-        var error = Assert.Throws<CompilerException>(() => ThroughContract(planner).Create(
-            PlanningMethod(body), memberExecution: MemberPlan(invoker, nullable)));
+        var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: MemberPlan(invoker, nullable));
 
-        Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
-        Assert.Contains("managed references", error.Diagnostic.Message);
-        Assert.Equal(invoker.Definition.Name, error.Diagnostic.Method);
-        Assert.Equal(19, error.Diagnostic.IlOffset);
+        Assert.Equal(19, Assert.Single(frame.MemberResultOffsets).Key);
+        Assert.Equal(0, frame.MemberResultOffsets[19] % 8);
+        Assert.True(frame.Size >= frame.MemberResultOffsets[19] + 16);
         Assert.Equal([nullable], values.Requests);
     }
 

@@ -32,6 +32,7 @@ internal sealed class MemberMethodCaseEmitter(
     IBoxPayloadAddressEmitter payloads,
     IMemberResultBoxEmitter results,
     IMemberNullableResultEmitter nullableResults,
+    IMemberNullableStructFillEmitter nullableStructs,
     IValueFrameAddressEmitter valueFrames,
     IStaticInitializationEmitter initialization,
     IMethodInitializationTriggerClassifier initializationTriggers,
@@ -63,6 +64,8 @@ internal sealed class MemberMethodCaseEmitter(
         throw new ArgumentNullException(nameof(results));
     private readonly IMemberNullableResultEmitter _nullableResults = nullableResults ??
         throw new ArgumentNullException(nameof(nullableResults));
+    private readonly IMemberNullableStructFillEmitter _nullableStructs = nullableStructs ??
+        throw new ArgumentNullException(nameof(nullableStructs));
     private readonly IValueFrameAddressEmitter _valueFrames = valueFrames ??
         throw new ArgumentNullException(nameof(valueFrames));
     private readonly IStaticInitializationEmitter _initialization = initialization ??
@@ -226,11 +229,13 @@ internal sealed class MemberMethodCaseEmitter(
         var underlying = _nullableTypes.Resolve(resultType);
         // A struct result goes to a box allocated (and rooted) before the call, a nullable one to the member result
         // scratch; the method's return convention has the callee write it there or the caller store it after the call.
+        // A nullable struct's box, too, is allocated before the call, since the scratch is not a root.
         var boxedResult = underlying is null && resultType.StackKind == CliValueKind.ValueType;
+        var boxedNullable = underlying is { StackKind: CliValueKind.ValueType };
         int resultLocal = request.Local(0, CliValueKind.ManagedReference);
-        if (boxedResult)
+        if (boxedResult || boxedNullable)
         {
-            _allocator.Allocate(request, code, resultType, resultLocal, rooted: true);
+            _allocator.Allocate(request, code, underlying ?? resultType, resultLocal, rooted: true);
         }
         void EmitCall(IWasmInstructionWriter code)
         {
@@ -269,6 +274,12 @@ internal sealed class MemberMethodCaseEmitter(
         else
         {
             EmitCall(code);
+        }
+        if (boxedNullable)
+        {
+            EmitMemberResultAddress(request, code);
+            _nullableStructs.Fill(request, code, underlying!);
+            return;
         }
         if (underlying is not null)
         {

@@ -540,14 +540,9 @@ internal sealed class ValueFrameLayoutPlanner(
                     .Distinct().Select(_values.GetValueLayout).ToArray();
                 if (results.Length != 0)
                 {
-                    // Only nullable scalars use the scratch. It is reused across dispatcher
-                    // cases and contains no GC roots.
-                    if (results.Any(layout => !layout.ReferenceOffsets.IsEmpty))
-                    {
-                        throw new CompilerException(new(DiagnosticCode.RuntimeContract,
-                            "Member result scratch cannot contain managed references.",
-                            calledMethod.Name, instruction.Offset));
-                    }
+                    // Nullable results use the scratch. It is reused across dispatcher cases and is not a root: a
+                    // struct's references are in it only from the callee's return to their copy into a box
+                    // allocated before the call (MemberNullableStructFillEmitter), and nothing allocates between.
                     ReserveTransient(
                         instruction.Offset,
                         TransientStorageKind.MemberResult,

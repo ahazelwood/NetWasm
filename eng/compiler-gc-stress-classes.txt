@@ -104,6 +104,7 @@ NetWasm.Compiler.Tests.Correctness.ExceptionControlFlowDifferentialTests
 NetWasm.Compiler.Tests.Correctness.ExceptionFilterLocalsCompilationTests
 NetWasm.Compiler.Tests.Correctness.ExceptionSequenceTests
 NetWasm.Compiler.Tests.Correctness.ExpressionMemberExecutionRootsGcTests
+NetWasm.Compiler.Tests.Correctness.ExpressionNullableStructResultCorpusTests
 NetWasm.Compiler.Tests.Correctness.ExtendedLoopOwnershipCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.FieldFlowSoundnessCorpusTests
 NetWasm.Compiler.Tests.Correctness.FieldNullCheckCorpusTests

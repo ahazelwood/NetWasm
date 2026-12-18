@@ -190,7 +190,7 @@ public sealed class MemberExecutionPlannerTests
     [InlineData(CliValueKind.F4, true)]
     [InlineData(CliValueKind.F8, true)]
     [InlineData(CliValueKind.ManagedReference, false)]
-    [InlineData(CliValueKind.ValueType, false)]
+    [InlineData(CliValueKind.NativeInt, false)]
     public void NullableScalarResultsAreSupportedWithoutEnablingNullableArguments(
         CliValueKind underlyingKind, bool supported)
     {
@@ -211,6 +211,32 @@ public sealed class MemberExecutionPlannerTests
         Assert.Equal(supported, plan.Fields.ContainsKey(field.CanonicalName));
         Assert.False(plan.Methods.ContainsKey(acceptsNullable.CanonicalName));
         Assert.Equal(invoke.Definition.Key, Assert.Single(plan.MethodInvokers));
+    }
+
+    // A nullable struct is boxed, for a field and a getter alike, whether or not it holds a reference; a
+    // by-reference-like struct has no box.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void NullableStructResultsAreSupportedUnlessByRefLike(bool byRefLike, bool supported)
+    {
+        var f = new ExecutionPlannerFixture();
+        var underlying = Type("Inner", valueType: true);
+        f.Definitions[underlying] = f.RegisterType("Fixture.Inner") with { IsByRefLike = byRefLike };
+        var nullable = CliTypeIdentity.GenericInstantiation(Type("Nullable`1", true), [underlying]);
+        f.NullableTypes.Add(nullable, underlying);
+        var invoke = f.Demand(1, RuntimeIntrinsic.MemberExecuteMethod);
+        var read = f.Demand(2, RuntimeIntrinsic.MemberReadField);
+        var getter = f.Method(3, "Get", result: nullable);
+        var acceptsNullable = f.Method(4, "Consume", parameters: [nullable]);
+        var field = Field(1, nullable);
+        f.UnsupportedSupport(member: true);
+
+        var plan = f.MemberPlanner().Plan([invoke, read], [getter, acceptsNullable], [field]);
+
+        Assert.Equal(supported, plan.Methods.ContainsKey(getter.CanonicalName));
+        Assert.Equal(supported, plan.Fields.ContainsKey(field.CanonicalName));
+        Assert.False(plan.Methods.ContainsKey(acceptsNullable.CanonicalName));
     }
 
     [Fact]
@@ -234,17 +260,19 @@ public sealed class MemberExecutionPlannerTests
     {
         var f = new ExecutionPlannerFixture();
         var d = f.DemandClassifier();
+        var n = f.NullableResultClassifier();
         Assert.Throws<ArgumentNullException>(() => new MemberExecutionDemandClassifier(null!));
         Assert.Throws<ArgumentNullException>(() => d.Classify(null!));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(null!, f, f, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, null!, f, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, null!, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, null!, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, null!, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, null!, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, f, null!, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, f, f, null!, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, f, f, f, null!));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(null!, f, f, f, f, f, f, f, f, n));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, null!, f, f, f, f, f, f, f, n));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, null!, f, f, f, f, f, f, n));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, null!, f, f, f, f, f, n));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, null!, f, f, f, f, n));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, null!, f, f, f, n));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, f, null!, f, f, n));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, f, f, null!, f, n));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, f, f, f, null!, n));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, f, f, f, f, null!));
         var planner = f.MemberPlanner();
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!, [], []));
         Assert.Throws<ArgumentNullException>(() => planner.Plan([], null!, []));

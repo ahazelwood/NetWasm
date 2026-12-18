@@ -21,7 +21,8 @@ internal sealed class MemberExecutionPlanner(
     IMethodInstanceResolver methodInstances,
     ISymbolFormatter symbols,
     INullableTypeResolver nullableTypes,
-    ITypeDefinitionResolver typeDefinitions) : IMemberExecutionPlanner
+    ITypeDefinitionResolver typeDefinitions,
+    INullableMemberResultClassifier nullableResults) : IMemberExecutionPlanner
 {
     private readonly IMemberExecutionDemandClassifier _demands = demands ??
         throw new ArgumentNullException(nameof(demands));
@@ -41,6 +42,8 @@ internal sealed class MemberExecutionPlanner(
         throw new ArgumentNullException(nameof(nullableTypes));
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ??
         throw new ArgumentNullException(nameof(typeDefinitions));
+    private readonly INullableMemberResultClassifier _nullableResults = nullableResults ??
+        throw new ArgumentNullException(nameof(nullableResults));
 
     public MemberExecutionPlan Plan(
         IEnumerable<MethodInstanceModel> reachableMethods,
@@ -227,16 +230,11 @@ internal sealed class MemberExecutionPlanner(
             CliValueKind.NativeInt or CliValueKind.ValueType) &&
         (allowNullable || _nullableTypes.Resolve(type) is null);
 
+    // A nullable result travels as its underlying value's box, or null.
     private bool IsSupportedResult(CliTypeIdentity type) =>
         IsSupportedValue(type) ||
         IsSupportedStruct(type) ||
-        type.StackKind == CliValueKind.ValueType &&
-        !type.ContainsGenericParameters &&
-        _nullableTypes.Resolve(type) is
-        {
-            StackKind:
-            CliValueKind.I4 or CliValueKind.I8 or CliValueKind.F4 or CliValueKind.F8
-        };
+        _nullableResults.Classify(type) != NullableMemberResult.Unsupported;
 
     private static bool IsSupportedValue(CliTypeIdentity type) =>
         type.StackKind is

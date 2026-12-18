@@ -113,12 +113,14 @@ public sealed class MemberExecutionIntrinsicEmitterTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void NullableFieldBoxesItsAddressWithoutLoadingAnAggregate(bool memory64)
+    [InlineData(false, CliValueKind.I8)]
+    [InlineData(true, CliValueKind.I8)]
+    [InlineData(false, CliValueKind.ValueType)]
+    [InlineData(true, CliValueKind.ValueType)]
+    public void NullableFieldBoxesItsAddressWithoutLoadingAnAggregate(bool memory64, CliValueKind underlyingKind)
     {
         var fixture = new ExpressionIntrinsicEmissionFixture(memory64);
-        var underlying = CliTypeIdentity.FromStackKind(CliValueKind.I8);
+        var underlying = CliTypeIdentity.FromStackKind(underlyingKind);
         var nullable = CliTypeIdentity.GenericInstantiation(Type("Nullable`1", true), [underlying]);
         fixture.NullableTypes.Add(nullable, underlying);
         var field = new FieldInstanceModel(new FieldDefinitionModel(EmitterTestSupport.InstanceFieldKey,
@@ -659,6 +661,34 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         Assert.Equal(0, fixture.RootCount);
     }
 
+    // A nullable result is boxed as its underlying scalar or struct; a native integer or a reference underneath has
+    // no such box.
+    [Theory]
+    [InlineData(CliValueKind.NativeInt, false)]
+    [InlineData(CliValueKind.NativeInt, true)]
+    [InlineData(CliValueKind.ManagedReference, false)]
+    [InlineData(CliValueKind.ManagedReference, true)]
+    public void EmitRejectsNullableResultWithUnpreservableUnderlyingValue(CliValueKind kind, bool field)
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(false);
+        var underlying = CliTypeIdentity.FromStackKind(kind);
+        var nullable = CliTypeIdentity.GenericInstantiation(Type("Nullable`1", true), [underlying]);
+        fixture.NullableTypes.Add(nullable, underlying);
+        var request = field
+            ? fixture.Request(RuntimeIntrinsic.MemberReadField, members: Members(field: new FieldInstanceModel(
+                new FieldDefinitionModel(EmitterTestSupport.InstanceFieldKey, EmitterTestSupport.TypeKey, "Value",
+                    nullable, false), Type(), nullable)))
+            : fixture.Request(RuntimeIntrinsic.MemberExecuteMethod,
+                members: Members(TypedMethod("Get", nullable, Type("Owner"), false)));
+
+        var error = Assert.Throws<CompilerException>(() => Create(fixture).Emit(request, fixture.Writer));
+
+        Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
+        Assert.Empty(fixture.Code);
+        Assert.Empty(fixture.NullableBoxes);
+        Assert.Equal(0, fixture.RootCount);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -1066,6 +1096,61 @@ public sealed class MemberExecutionIntrinsicEmitterTests
         Assert.Equal(unrecorded.Length + (recorded ? 2 : 0), instructions.Length);
     }
 
+    // A nullable struct comes back through the member result scratch, which is not a root, so its box is allocated
+    // and rooted before the call and filled after it, with nothing allocated between.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void NullableStructGettersFillABoxRootedBeforeTheCall(bool memory64, bool dispatch)
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(memory64);
+        var underlying = Type("Inner", valueType: true);
+        var nullable = CliTypeIdentity.GenericInstantiation(Type("Nullable`1", true), [underlying]);
+        fixture.NullableTypes.Add(nullable, underlying);
+        var descriptor = TypedMethod("Get", nullable, Type("Owner"), false, dispatch);
+        var implementation = TypedMethod("Implementation", nullable, Type("Derived"), false);
+        var request = fixture.Request(RuntimeIntrinsic.MemberExecuteMethod,
+            members: Members(descriptor, dispatch,
+                dispatch ? [new(implementation.DeclaringType, implementation)] : []));
+        var instruction = request.Instruction;
+        request = request with
+        {
+            Call = request.Call with
+            {
+                Instruction = instruction with
+                {
+                    Context = instruction.Context with
+                    {
+                        ValueLayout = instruction.Context.ValueLayout with
+                        {
+                            MemberResultOffsets = ImmutableDictionary<int, int>.Empty.Add(instruction.Instruction.Offset, 32),
+                        }
+                    },
+                }
+            }
+        };
+
+        Create(fixture).Emit(request, fixture.Writer);
+
+        var code = fixture.Code;
+        var allocation = AllocationCall(fixture, request, code);
+        var call = code.IndexOf(Local(WasmOpcodes.Call, 71));
+        Assert.InRange(Assert.Single(fixture.AllocationRootPublications), allocation + 1, call - 1);
+        Assert.Empty(fixture.NullableBoxes);
+        Assert.Equal(2, fixture.ValueAddresses.Count);
+        Assert.Equal(call + 1, fixture.ValueAddresses[1].CodeIndex);
+        var source = request.Instruction.Context.ObjectTemporary;
+        Assert.Equal(Local(WasmOpcodes.LocalSet, source), code[call + 2]);
+        Assert.Equal(WasmOpcodes.I32Load8Unsigned, code[call + 4].Opcode);
+        Assert.Equal(WasmOpcodes.If, code[call + 5].Opcode);
+        // No allocation follows the call.
+        Assert.Single(Enumerable.Range(0, code.Length), index => code[index].Opcode == WasmOpcodes.Call &&
+            code[index].Operand?.UnsignedValue == (uint)fixture.Imports.Resolve(RuntimeImportSymbol.Allocate,
+                request.Instruction.Target.ObjectAllocation.Selection));
+    }
+
     [Fact]
     public void StructResultGoesToARootedBoxTheCalleeWrites()
     {
@@ -1188,6 +1273,9 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             var results = new MemberResultBoxEmitter(fixture.Layouts, fixture.Scalars, fixture.Layouts, _addresses,
                 fixture.Imports, fixture.Exceptions);
             var nullable = new MemberNullableResultEmitter(fixture);
+            var barrier = new ReferenceWriteBarrierEmitter(fixture.Imports, new ReferenceWriteRecordPolicy(fixture.Scalars));
+            var fills = new MemberNullableStructFillEmitter(fixture.Layouts, fixture.Scalars, payloads, _addresses,
+                barrier);
             var arguments = new MemberArgumentEmitter(fixture.Layouts, fixture.Layouts, _addresses, fixture.Scalars, checks,
                 payloads, new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory());
             var counts = new MemberArgumentCountCheckEmitter(_addresses, fixture.Layouts, fixture.Exceptions);
@@ -1200,13 +1288,15 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             yield return (typeof(MemberResultBoxEmitter),
                 [fixture.Layouts, fixture.Scalars, fixture.Layouts, _addresses, fixture.Imports, fixture.Exceptions]);
             yield return (typeof(MemberNullableResultEmitter), [fixture]);
+            yield return (typeof(MemberNullableStructFillEmitter),
+                [fixture.Layouts, fixture.Scalars, payloads, _addresses, barrier]);
             yield return (typeof(MemberArgumentEmitter),
                 [fixture.Layouts, fixture.Layouts, _addresses, fixture.Scalars, checks, payloads, new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory()]);
             yield return (typeof(MemberArgumentCountCheckEmitter), [_addresses, fixture.Layouts, fixture.Exceptions]);
             yield return (typeof(MemberExecutionPlanValidator), [fixture]);
             yield return (typeof(MemberMethodCaseEmitter),
             [
-                fixture.Layouts, counts, arguments, checks, allocator, payloads, results, nullable, fixture,
+                fixture.Layouts, counts, arguments, checks, allocator, payloads, results, nullable, fills, fixture,
                 fixture.Initialization, fixture, fixture, new VirtualDispatchCasePlanner(fixture.Layouts, new FakeIntrinsics()),
                 new KeyedDispatchEmitter(), fixture.Exceptions, _addresses,
                 new ReferenceWriteBarrierEmitter(fixture.Imports, new ReferenceWriteRecordPolicy(fixture.Scalars)),

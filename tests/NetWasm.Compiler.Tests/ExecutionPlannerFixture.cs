@@ -39,7 +39,10 @@ internal sealed class ExecutionPlannerFixture :
     internal IMemberExecutionDemandClassifier DemandClassifier() => new MemberExecutionDemandClassifier(this);
 
     internal IMemberExecutionPlanner MemberPlanner() => new MemberExecutionPlanner(
-        DemandClassifier(), this, this, this, this, this, this, this, this);
+        DemandClassifier(), this, this, this, this, this, this, this, this, NullableResultClassifier());
+
+    internal INullableMemberResultClassifier NullableResultClassifier() =>
+        new NullableMemberResultClassifier(this, this);
 
     public CliTypeIdentity? Resolve(CliTypeIdentity type) => NullableTypes.GetValueOrDefault(type);
 

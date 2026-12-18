@@ -62,6 +62,9 @@ captures work when the generated display-class object is represented as a
 constant followed by field reads. Captured values are read when the delegate
 runs, so mutation after `Compile()` remains observable.
 
+A field, property or method whose type is nullable gives null or a box of its
+value, as the interpreter holds a nullable, for a nullable of any struct.
+
 Method calls use closed-world compiler facts rather than reflection. Static,
 nonvirtual, virtual and interface calls are supported. A value-type receiver's
 member runs on the value the interpreter holds, so a method that changes its
