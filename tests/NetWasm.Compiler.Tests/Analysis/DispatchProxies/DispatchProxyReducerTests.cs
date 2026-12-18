@@ -8,7 +8,6 @@ using System.Reflection.PortableExecutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Activation;
 using NetWasm.Compiler.Analysis.Attributes;
-using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.DispatchProxies;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -341,12 +340,44 @@ public sealed class DispatchProxyReducerTests
             var body = new CilMethodBody(method.Definition, 4, [.. Enumerable.Repeat(CliValueKind.ManagedReference, locals)],
                 [.. instructions])
             { MethodInstance = method };
-            return new(method, new(new ControlFlowGraphBuilderFactory().Create().Build(body),
-                ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
-                ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
+            var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
+            var (blocks, instructionStacks) = Stacks(graph);
+            return new(method, new(graph, blocks, instructionStacks));
         }
 
-        public IReachableProgramReducer Reducer()
+        // The stack before each instruction and at each block's entry, for the straight-line bodies these cases build:
+        // the type flow reads their depths.
+        private (ImmutableDictionary<int, ImmutableArray<CliValueKind>>, ImmutableDictionary<int, ImmutableArray<CliValueKind>>)
+            Stacks(ControlFlowGraph graph)
+        {
+            var depth = 0;
+            var instructions = ImmutableDictionary.CreateBuilder<int, ImmutableArray<CliValueKind>>();
+            var blocks = ImmutableDictionary.CreateBuilder<int, ImmutableArray<CliValueKind>>();
+            foreach (var block in graph.Blocks)
+            {
+                blocks[block.Index] = [.. Enumerable.Repeat(CliValueKind.ManagedReference, depth)];
+                foreach (var instruction in block.Instructions)
+                {
+                    instructions[instruction.Offset] = [.. Enumerable.Repeat(CliValueKind.ManagedReference, depth)];
+                    depth += instruction.Operation switch
+                    {
+                        CilOperation.LoadTypeToken or CilOperation.LoadArgument or CilOperation.LoadInt32 => 1,
+                        CilOperation.Pop or CilOperation.Return => -1,
+                        CilOperation.Call => Called(instruction),
+                        _ => 0,
+                    };
+                }
+            }
+            return (blocks.ToImmutable(), instructions.ToImmutable());
+        }
+
+        private int Called(CilInstruction instruction)
+        {
+            var method = Resolve(instruction)!;
+            return (method.Signature.ReturnType == CliValueKind.Void ? 0 : 1) - method.Signature.ParameterTypes.Length;
+        }
+
+        public DispatchProxyReducer Reducer()
         {
             var planner = new DispatchProxyPlanner(this, this, this, this, DispatchProxy,
                 ImmutableDictionary<AssemblyIdentity, MetadataReader>.Empty);
@@ -440,6 +471,6 @@ public sealed class DispatchProxyReducerTests
             return method;
         }
 
-        private MethodInstanceModel Instance(MethodDefinitionModel method) => new(method, Object, [], method.Signature);
+        private static MethodInstanceModel Instance(MethodDefinitionModel method) => new(method, Object, [], method.Signature);
     }
 }

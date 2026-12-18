@@ -310,18 +310,25 @@ internal sealed class RuntimeMethodInfo : MethodInfo
     public override string ToString() =>
         RuntimeMemberText.Type(ReturnType) + " " + Name + Instantiation() + "(" + RuntimeMemberText.Parameters(GetParameters()) + ")";
 
-    private string Instantiation()
+    // Reads the descriptor directly and joins by concatenation: ToString is virtual, so every program that makes a
+    // MethodInfo keeps it, and string.Join or an array of the arguments would cost such a program kilobytes.
+    private unsafe string Instantiation()
     {
-        if ((DescriptorArguments() ?? MadeArguments(this)) is not { } arguments)
+        var listed = (Flags & RuntimeMemberFlags.MethodArgumentsListed) != 0;
+        var made = listed ? null : MadeArguments(this);
+        if (!listed && made is null)
         {
             return "";
         }
-        var names = new string[arguments.Length];
-        for (var index = 0; index < arguments.Length; index++)
+        var count = made?.Length ?? GenericArity;
+        var ids = (int*)ParameterTypeIds + ParameterCount;
+        var text = "[";
+        for (var index = 0; index < count; index++)
         {
-            names[index] = arguments[index].Name;
+            var argument = made is null ? Type.GetTypeFromSemanticId(ids[index]) : made[index];
+            text = string.Concat(text, index == 0 ? "" : ",", argument.Name);
         }
-        return "[" + string.Join(",", names) + "]";
+        return text + "]";
     }
 
     private static InvalidOperationException MissingName() => new(
