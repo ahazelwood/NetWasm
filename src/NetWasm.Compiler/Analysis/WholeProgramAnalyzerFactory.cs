@@ -221,11 +221,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         // Correctness too: DispatchProxy.Create constructs the classes written for the pairs the program reaches, which the
         // same rewrites can add, and whose interface methods the first build never saw.
         if (DispatchProxies.DispatchProxyLowering.Create(metadata, typeFinder, typeDefinitions, typeIdentities, methodRepository,
-                methodInstances, implementedInterfaces, baseTypes, calls, types,
-                new Activation.OriginalBodyReader(new CalleeMethodBodyReader(methodBodies),
-                    new ControlFlowGraphBuilderFactory().Create(),
-                    new TypedStackValidatorFactory(new StackTypeCompatibilityValidator())
-                        .Create(typeRepository, fieldRepository, methodRepository))) is { } dispatchProxies)
+                methodInstances, implementedInterfaces, baseTypes, calls, types, parts.Originals) is { } dispatchProxies)
         {
             growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(dispatchProxies, receiverFlowRestart));
         }

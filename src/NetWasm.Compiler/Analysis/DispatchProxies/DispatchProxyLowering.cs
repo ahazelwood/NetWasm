@@ -63,7 +63,8 @@ internal static class DispatchProxyLowering
                 type.Name.StartsWith("generatedProxy_", System.StringComparison.Ordinal)),
             planner, typeIdentities, baseTypes, implementedInterfaces, methodRepository, methodInstances);
         var typeFlow = new DispatchProxyTypeFlow(calls, typeOperands,
-            new ConstantTypeNames(metadata.Types, typeIdentities, coreLibrary), originals, create.Key);
+            new ConstantTypeNames(metadata.Types, typeIdentities, coreLibrary), originals, new AsWrittenMethodFinder(),
+            create.Key);
         var typeArguments = Instance(typePlaceholder).Signature.ParameterSignatureTypes;
         return new DispatchProxyReducer(calls, genericPlaceholder.Key, new(typePlaceholder.Key, typeArguments),
             Instance(invalidGeneric), Instance(notCompiled), planner, typeFlow, generated, runtime,

@@ -48,5 +48,6 @@ internal interface IAttributeQueryMethodSpecializerFactory
         ICalledMethodResolver calls,
         ITypeOperandResolver types,
         ISymbolFormatter symbols,
-        IMethodBodyReader methodBodies);
+        IMethodBodyReader methodBodies,
+        Activation.IOriginalBodyReader originals);
 }

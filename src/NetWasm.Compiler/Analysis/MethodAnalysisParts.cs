@@ -85,6 +85,8 @@ internal sealed class MethodAnalysisParts
     // Writes the tables Activator.CreateInstance(Type, args) binds from, whose descriptors are InvokeMarked's.
     public IReachableProgramReducer MarkedMembers { get; private init; } = null!;
     public Activation.IMarkedMethodDescriptors MarkedMethodDescriptors { get; private init; } = null!;
+    // Each method's IL as written, shared by the analyses that read it.
+    public Activation.IOriginalBodyReader Originals { get; private init; } = null!;
     // Finds the attribute queries the settled program leaves to their run-time paths (NW1019).
     public Attributes.IUnplannedAttributeQueryFinder UnplannedAttributeQueries { get; private init; } = null!;
     public ITypeOperandResolver Types { get; private init; } = null!;
@@ -190,9 +192,15 @@ internal sealed class MethodAnalysisParts
             new UnsafeAccessorFieldExposure(metadata.Methods, new Metadata.UnsafeAccessors.UnsafeAccessorFieldExposureClassifier()),
             unrollsLiteralComparisons);
         var specializer = Specializer(unrollsLiteralComparisons: true);
+        // Each method's IL as written, read once for the compile by every analysis that answers reflection from it, so
+        // each feature that reads it adds no second copy.
+        var originals = new Activation.OriginalBodyReader(new CalleeMethodBodyReader(methodBodies),
+            factories.GraphBuilders.Create(),
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator())
+                .Create(typeRepository, fieldRepository, methodRepository));
         var attributeQueries = factories.AttributeQueries.Create(specializer, metadata, typeRepository,
             fieldRepository, methodRepository, typeFinder, typeDefinitions, typeIdentities, methodInstances,
-            relationships, baseTypes, calls, types, symbols, methodBodies);
+            relationships, baseTypes, calls, types, symbols, methodBodies, originals);
         specializer = attributeQueries.Specializer;
         // Constant folding reads a callee as its source compares strings: an unrolled comparison passes constants folding
         // does not represent, so it would not fold.
@@ -204,6 +212,7 @@ internal sealed class MethodAnalysisParts
             AnnotatedActivations = attributeQueries.AnnotatedActivations,
             MarkedMembers = attributeQueries.MarkedMembers,
             MarkedMethodDescriptors = attributeQueries.MarkedMethodDescriptors,
+            Originals = originals,
             UnplannedAttributeQueries = attributeQueries.UnplannedQueries,
             _factories = factories,
             _methodBodies = methodBodies,

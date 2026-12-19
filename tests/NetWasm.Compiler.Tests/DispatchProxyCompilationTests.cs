@@ -1059,6 +1059,46 @@ public sealed class DispatchProxyCompilationTests
         return data;
     }
 
+    // The pair is read from the IL as written: a Type returned by a helper O3 inlines into the Create call's method, and
+    // a Create call O3 copies into its caller, name the same pair at every level as at O0, where neither is inlined.
+    [Theory]
+    [MemberData(nameof(Levels))]
+    public void APairThroughAnInlinedHelperIsFoundAtEveryLevel(WasmTarget target, FinalWasmOptimization optimization)
+    {
+        const string source = """
+            using System;
+            using System.Reflection;
+            using System.Runtime.CompilerServices;
+            namespace Inlined;
+            public interface IAdder { int Add(int x); }
+            public class AdderProxy : DispatchProxy
+            {
+                protected override object Invoke(MethodInfo targetMethod, object[] args) => (int)args[0] + 1;
+            }
+            public static class EntryPoint
+            {
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                private static Type Interface() => typeof(IAdder);
+
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                private static IAdder Make() => (IAdder)DispatchProxy.Create(Interface(), typeof(AdderProxy));
+
+                public static int Run(int input) => Make().Add(input);
+            }
+            """;
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource($"ProxyInlined{target}{optimization}", source);
+        var options = CreateReactorOptions(assets, assembly, "Inlined.EntryPoint", "Run", target);
+        var result = NetWasmCompiler.Compile(options with
+        {
+            ReferencePaths = [.. TestAssets.WithFrameworkReferences(assembly, options.ReferencePaths)],
+            Optimization = optimization,
+        });
+
+        Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 41, target,
+            result.StaticDataEnd));
+    }
+
     [Theory]
     [MemberData(nameof(Levels))]
     public void AMethodInfoFromATypeofLookupCompilesBesideAProxyType(WasmTarget target, FinalWasmOptimization optimization)

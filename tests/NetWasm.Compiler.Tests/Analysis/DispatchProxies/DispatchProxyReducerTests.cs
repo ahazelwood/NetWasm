@@ -270,6 +270,7 @@ public sealed class DispatchProxyReducerTests
         private readonly Dictionary<CliTypeIdentity, CliTypeIdentity> _bases = [];
         private readonly Dictionary<CliTypeIdentity, ImmutableArray<CliTypeIdentity>> _interfaces = [];
         private readonly List<TypeDefinitionModel> _generated = [];
+        private readonly Dictionary<string, ValidatedControlFlowGraph> _written = new(StringComparer.Ordinal);
         private int _nextType = 1;
         private int _nextMethod = 1;
 
@@ -343,7 +344,9 @@ public sealed class DispatchProxyReducerTests
             { MethodInstance = method };
             var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
             var (blocks, instructionStacks) = Stacks(graph);
-            return new(method, new(graph, blocks, instructionStacks));
+            var controlFlow = new ValidatedControlFlowGraph(graph, blocks, instructionStacks);
+            _written[method.CanonicalName] = controlFlow;
+            return new(method, controlFlow);
         }
 
         // The stack before each instruction and at each block's entry, for the straight-line bodies these cases build:
@@ -384,7 +387,7 @@ public sealed class DispatchProxyReducerTests
                 ImmutableDictionary<AssemblyIdentity, MetadataReader>.Empty);
             var generated = new DispatchProxyGeneratedClasses(_generated, planner, this, this, this, this, this);
             var typeFlow = new DispatchProxyTypeFlow(this, this, new ConstantTypeNames([], this, Core), this,
-                CreateByType.Definition.Key);
+                new AsWrittenMethodFinder(), CreateByType.Definition.Key);
             return new DispatchProxyReducer(this, GenericPlaceholder, new(TypePlaceholder.Definition.Key, [Type, Type]),
                 InvalidGeneric, NotCompiled, planner, typeFlow, generated, Runtime, this);
         }
@@ -411,8 +414,8 @@ public sealed class DispatchProxyReducerTests
 
         public MethodInstanceModel? Resolve(CilInstruction instruction) => (instruction.Operand as CilOperand.MethodInstance)?.Value;
 
-        // No callee's IL is read: every Type these bodies pass is a typeof in the body itself.
-        public ValidatedControlFlowGraph? Read(MethodInstanceModel method) => null;
+        // Each body as written is the body built here; a method without one (a library call) has none to read.
+        public ValidatedControlFlowGraph? Read(MethodInstanceModel method) => _written.GetValueOrDefault(method.CanonicalName);
 
         public CilMethodBody Rewrite(CilMethodBody body, ImmutableDictionary<int, AttributeCilFragment> replacements)
         {

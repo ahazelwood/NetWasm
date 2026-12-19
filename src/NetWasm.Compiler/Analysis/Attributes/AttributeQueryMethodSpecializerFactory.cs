@@ -31,7 +31,8 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         ICalledMethodResolver calls,
         ITypeOperandResolver types,
         ISymbolFormatter symbols,
-        IMethodBodyReader methodBodies)
+        IMethodBodyReader methodBodies,
+        Activation.IOriginalBodyReader originals)
     {
         if (!metadata.Types.Any(type => type.FullName == "System.Attribute"))
         {
@@ -188,8 +189,8 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             var notAnnotated = members.ContractMember(method => method.Name == "NotAnnotated", "System.Activator",
                 "NotAnnotated");
             var annotations = new DynamicallyAccessedMembersReaderFactory().Create(metadata);
-            // The activation and marked-member analyses read each site in the IL that wrote it, the same at every level.
-            var originals = new Activation.OriginalBodyReader(new CalleeMethodBodyReader(methodBodies), graphs, stacks);
+            // The activation and marked-member analyses read each site in the IL that wrote it (originals), the same at
+            // every level.
             var annotated = new Activation.MarkedTypes(calls, annotations, originals,
                 new Activation.AsWrittenMethodFinder(), types,
                 new Activation.AnnotationSources(annotations, new AnnotatedTypeFinderFactory().Create(metadata),

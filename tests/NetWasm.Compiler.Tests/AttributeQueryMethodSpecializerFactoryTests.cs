@@ -232,7 +232,8 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     private sealed class Fixture : IDisposable, IMethodSpecializer, ITypeRepository, IFieldRepository,
         IMethodRepository, ITypeFinder, ITypeDefinitionResolver, ITypeIdentityResolver,
         IMethodInstanceResolver, ITypeRelationshipClassifier, IBaseTypeResolver, ICalledMethodResolver,
-        ITypeOperandResolver, ISymbolFormatter, IManagedAssemblyImageReader, IMethodBodyReader
+        ITypeOperandResolver, ISymbolFormatter, IManagedAssemblyImageReader, IMethodBodyReader,
+        NetWasm.Compiler.Analysis.Activation.IOriginalBodyReader
     {
         private readonly ManagedAssembly _assembly;
         private readonly MetadataCompilationSnapshot _metadata;
@@ -372,10 +373,13 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         internal AttributeQueryServices Services(bool includeContracts = true) =>
             ((IAttributeQueryMethodSpecializerFactory)new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory())).Create(this,
                 includeContracts ? _metadata : _metadata with { Types = [FindType("System.Object")] },
-                this, this, this, this, this, this, this, this, this, this, this, this, this);
+                this, this, this, this, this, this, this, this, this, this, this, this, this, this);
 
         // No test here reads a body as written: the activation analysis reads them only while it reduces a program.
         public CilMethodBody ReadMethodBody(MethodDefinitionModel method) => throw new NotSupportedException();
+
+        public NetWasm.Compiler.ControlFlow.ValidatedControlFlowGraph? Read(MethodInstanceModel method) =>
+            throw new NotSupportedException();
 
         public CilMethodBody ReadMethodBody(MethodInstanceModel method) => throw new NotSupportedException();
 

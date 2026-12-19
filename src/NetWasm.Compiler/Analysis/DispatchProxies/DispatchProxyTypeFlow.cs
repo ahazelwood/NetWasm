@@ -22,22 +22,25 @@ internal sealed class DispatchProxyTypeFlow
     private readonly ICalledMethodResolver _calls;
     private readonly ITypeOperandResolver _typeOperands;
     private readonly ConstantTypeNames _names;
-    // A callee's IL as written, which the walk summarizes where a Type comes back from a helper.
+    // The IL as written of each method a reached body holds, which the walk reads, and of each callee it summarizes.
     private readonly IOriginalBodyReader _originals;
+    private readonly IAsWrittenMethodFinder _written;
     private readonly EntityKey _create;
 
     public DispatchProxyTypeFlow(ICalledMethodResolver calls, ITypeOperandResolver typeOperands, ConstantTypeNames names,
-        IOriginalBodyReader originals, EntityKey create)
+        IOriginalBodyReader originals, IAsWrittenMethodFinder written, EntityKey create)
     {
         _calls = calls ?? throw new ArgumentNullException(nameof(calls));
         _typeOperands = typeOperands ?? throw new ArgumentNullException(nameof(typeOperands));
         _names = names ?? throw new ArgumentNullException(nameof(names));
         _originals = originals ?? throw new ArgumentNullException(nameof(originals));
+        _written = written ?? throw new ArgumentNullException(nameof(written));
         _create = create;
     }
 
     // Each body's pairs, while the program carries the same body.
-    private readonly ConcurrentDictionary<string, (CilMethodBody Body, int Fields,
+    // Each method's pairs as written, while the static fields hold what they held: its IL never changes.
+    private readonly ConcurrentDictionary<string, (int Fields,
         ImmutableArray<(CliTypeIdentity Interface, CliTypeIdentity Proxy)> Pairs)> _found = new(StringComparer.Ordinal);
 
     private readonly StaticTypeFields _fields = new();
@@ -45,36 +48,45 @@ internal sealed class DispatchProxyTypeFlow
     // Every pair any round found: a call an optimization later removes was still written, so the set only grows.
     private readonly HashSet<(CliTypeIdentity Interface, CliTypeIdentity Proxy)> _pairs = [];
 
+    // The pairs read from the IL as written of the reached methods and the methods their bodies copied in, as the
+    // activation analyses read it (IOriginalBodyReader): a Create call an inliner copied into a caller, or a Type a
+    // constant argument reduction specialized, is read where it was written, so every optimization level finds the
+    // same pairs.
     internal ImmutableArray<(CliTypeIdentity Interface, CliTypeIdentity Proxy)> Find(IReadOnlyList<ManagedMethodBody> methods)
     {
         ArgumentNullException.ThrowIfNull(methods);
         lock (_pairs)
         {
+            var bodies = methods.SelectMany(_written.Find)
+                .DistinctBy(method => method.CanonicalName, StringComparer.Ordinal)
+                .Select(method => (Method: method, Body: _originals.Read(method)))
+                .Where(method => method.Body is not null)
+                .Select(method => (method.Method, Body: method.Body!))
+                .ToArray();
             var flow = new TypeSetFlow(_calls, _typeOperands, _fields, _names, _originals.Read);
             int version;
             do
             {
                 version = _fields.Version;
-                foreach (var method in methods.Where(method => StoresTypes(method.Body)))
+                foreach (var (_, body) in bodies.Where(method => StoresTypes(method.Body.Graph.MethodBody)))
                 {
-                    foreach (var (field, value) in flow.StaticStores(method.ControlFlow))
+                    foreach (var (field, value) in flow.StaticStores(body))
                     {
                         _fields.Store(field, value);
                     }
                 }
             }
             while (version != _fields.Version);
-            foreach (var method in methods)
+            foreach (var (method, body) in bodies)
             {
-                if (!Calls(method.Body))
+                if (!Calls(body.Graph.MethodBody))
                 {
                     continue;
                 }
-                var name = method.Method.CanonicalName;
-                if (!_found.TryGetValue(name, out var found) || !ReferenceEquals(found.Body, method.Body) ||
-                    found.Fields != _fields.Version)
+                var name = method.CanonicalName;
+                if (!_found.TryGetValue(name, out var found) || found.Fields != _fields.Version)
                 {
-                    found = (method.Body, _fields.Version, Read(flow, method.ControlFlow));
+                    found = (_fields.Version, Read(flow, body));
                     _found[name] = found;
                 }
                 _pairs.UnionWith(found.Pairs);
