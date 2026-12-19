@@ -1099,6 +1099,65 @@ public sealed class DispatchProxyCompilationTests
             result.StaticDataEnd));
     }
 
+    // The two Types reach Create(Type, Type) through a helper's unannotated parameters. NetWasm differs from desktop,
+    // which creates the proxy, as the trimmer does: it follows no Type parameter without an annotation into the callee.
+    // So every level throws: O3, which inlines the helper and then sees each caller's typeof, must not answer where O0
+    // cannot. The same holds for a helper no level inlines, which O2, O3, Os and Oz specialize on the one pair every
+    // call passes (constant argument reduction): the site is read as written, where it is a parameter.
+    [Theory]
+    [MemberData(nameof(Levels))]
+    public void APairThroughAHelpersParametersIsNotFollowedAtAnyLevel(WasmTarget target, FinalWasmOptimization optimization)
+    {
+        const string source = """
+            using System;
+            using System.Reflection;
+            using System.Runtime.CompilerServices;
+            namespace Parameters;
+            public interface IAdder { int Add(int x); }
+            public interface ISubtracter { int Subtract(int x); }
+            public class AdderProxy : DispatchProxy
+            {
+                protected override object Invoke(MethodInfo targetMethod, object[] args) => (int)args[0] + 1;
+            }
+            public static class EntryPoint
+            {
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                private static object Inlined(Type interfaceType, Type proxyType) => DispatchProxy.Create(interfaceType, proxyType);
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static object Kept(Type interfaceType, Type proxyType) => DispatchProxy.Create(interfaceType, proxyType);
+
+                private static int Throws(Func<object> create)
+                {
+                    try
+                    {
+                        create();
+                        return 1;
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                        return 0;
+                    }
+                }
+
+                public static int Run(int input) =>
+                    input + Throws(() => Inlined(typeof(IAdder), typeof(AdderProxy))) +
+                    Throws(() => Kept(typeof(ISubtracter), typeof(AdderProxy)));
+            }
+            """;
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource($"ProxyParameters{target}{optimization}", source);
+        var options = CreateReactorOptions(assets, assembly, "Parameters.EntryPoint", "Run", target);
+        var result = NetWasmCompiler.Compile(options with
+        {
+            ReferencePaths = [.. TestAssets.WithFrameworkReferences(assembly, options.ReferencePaths)],
+            Optimization = optimization,
+        });
+
+        Assert.Equal(41, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 41, target,
+            result.StaticDataEnd));
+    }
+
     [Theory]
     [MemberData(nameof(Levels))]
     public void AMethodInfoFromATypeofLookupCompilesBesideAProxyType(WasmTarget target, FinalWasmOptimization optimization)

@@ -568,6 +568,13 @@ whose members take a pointer or a `Span` (which .NET's generated method cannot
 run either). Each proxy implements its own pair's interfaces only, and `Invoke`
 receives only the interface's methods.
 
+A pair whose `Type`s reach `Create(Type, Type)` through a helper's parameters
+throws `PlatformNotSupportedException` at every optimization level, where .NET
+creates the proxy. As the trimmer does, NetWasm follows no `Type` parameter into
+the method that receives it, even where an optimization level inlines the
+helper. Pass the `typeof`s to `Create` where they are written, or call
+`Create<TInterface, TProxy>()`, whose type arguments name the pair.
+
 Where NetWasm differs on purpose: a proxy type that itself implements the
 interface works (calls through the interface reach `Invoke`, and the proxy
 type's own methods stay callable), where .NET throws `TypeLoadException`; and a
