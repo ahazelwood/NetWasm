@@ -228,10 +228,18 @@ public sealed class DispatchProxyReducerTests
     private static CilInstruction Instruction(int offset, CilOperation operation, CilOperand? operand = null) =>
         new(offset, offset + 1, operation, operand ?? new CilOperand.None());
 
+    // Type.GetTypeFromHandle(RuntimeTypeHandle), which a typeof calls in the IL as written.
+    private static readonly MethodInstanceModel GetTypeFromHandle = new(
+        new(new(Core, 0x06000F01), new(Core, 0x02000F01), "GetTypeFromHandle", true,
+            new MethodSignatureModel(Type, [CliTypeIdentity.Named(Core, "System", "RuntimeTypeHandle", true)]), 1)
+        { IsPublic = true },
+        Type, [], new MethodSignatureModel(Type, [CliTypeIdentity.Named(Core, "System", "RuntimeTypeHandle", true)]));
+
+    // A typeof as the IL is written: the type's handle, then Type.GetTypeFromHandle. The type flow reads that form.
     private static CilInstruction[] TypeOf(int offset, CliTypeIdentity type) =>
     [
         Instruction(offset, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(type)),
-        Instruction(offset + 1, CilOperation.MaterializeType, new CilOperand.TypeIdentity(type)),
+        Instruction(offset + 1, CilOperation.Call, new CilOperand.MethodInstance(GetTypeFromHandle)),
     ];
 
     private static CilInstruction Call(int offset, MethodInstanceModel method) =>
