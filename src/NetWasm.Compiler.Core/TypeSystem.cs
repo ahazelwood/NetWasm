@@ -693,7 +693,29 @@ public sealed record TypeDefinitionModel(
     // The enclosing type definition of a nested type.
     public EntityKey? DeclaringType { get; init; }
 
-    private readonly DerivedString<(string, string)> _fullName = new();
+    private readonly Derived<(string, string), string> _fullName = new();
+    private readonly Derived<ImmutableArray<EntityKey>, EntityKey?> _staticConstructor = new();
+
+    // The type's initializer, its .cctor (ECMA-335 II.10.5.3), or null without one. Static calls and static field
+    // accesses ask at every site, so the methods are scanned once per method list, not once per question.
+    public EntityKey? FindStaticConstructor(IMethodRepository methods)
+    {
+        ArgumentNullException.ThrowIfNull(methods);
+        return _staticConstructor.Get(Methods, (Methods: methods, Type: Key), static (keys, state) =>
+        {
+            EntityKey? found = null;
+            foreach (var key in keys)
+            {
+                if (state.Methods.GetMethod(key).Name != ".cctor") continue;
+                if (found is not null)
+                {
+                    throw new InvalidOperationException($"Type {state.Type} declares more than one type initializer.");
+                }
+                found = key;
+            }
+            return found;
+        });
+    }
 
     public string FullName => _fullName.Get(
         (Namespace, Name),
@@ -726,6 +748,8 @@ public sealed record FieldDefinitionModel(
     public System.Runtime.InteropServices.UnmanagedType? MarshalAsArraySubType { get; init; }
     // A private field, which Marshal.OffsetOf on a derived class does not find.
     public bool IsPrivate { get; init; }
+    // A public field, which Type.GetField finds with BindingFlags.Public rather than NonPublic.
+    public bool IsPublic { get; init; }
     public CliTypeIdentity SignatureType { get; init; } =
         CliTypeIdentity.FromStackKind(FieldType);
 
@@ -828,6 +852,8 @@ public sealed record MethodDefinitionModel(
     public bool IsSynchronized { get; init; }
     // StackTraceHiddenAttribute on the method or its declaring type.
     public bool IsStackTraceHidden { get; init; }
+    // Private accessibility, which a member lookup on a derived type does not find.
+    public bool IsPrivate { get; init; }
     // IntrinsicAttribute on a core library method. .NET's JIT expands the intrinsics it recognizes in place, so where
     // this compiler keeps the managed body, a small one is inlined as AggressiveInlining asks; a large body is a
     // software fallback, which the JIT calls.
@@ -992,6 +1018,7 @@ public sealed record MethodInstanceModel(
             Definition.IsNoInlining == other.Definition.IsNoInlining &
             Definition.IsSynchronized == other.Definition.IsSynchronized &
             Definition.IsStackTraceHidden == other.Definition.IsStackTraceHidden &
+            Definition.IsPrivate == other.Definition.IsPrivate &
             Definition.IsIntrinsic == other.Definition.IsIntrinsic &
             Definition.UnsafeAccessor == other.Definition.UnsafeAccessor &
             Definition.NativeImport == other.Definition.NativeImport &
@@ -1217,7 +1244,7 @@ public interface ITypeClassifier
 public enum RuntimeIntrinsic
 {
     StringLength,
-    ArrayLength,
+    ArrayNativeLength,
     ArrayRank,
     ArrayGetLength,
     ArrayGetLowerBound,

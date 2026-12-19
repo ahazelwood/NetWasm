@@ -24,9 +24,8 @@ internal sealed class ManagedMethodInliner(
     private readonly IJoinedLocalAddressesFactory _joinedAddresses = joinedAddresses ??
         throw new ArgumentNullException(nameof(joinedAddresses));
 
-    // The budgets keep each method far below engine function and local limits
-    // and keep compilation time proportional to the input.
-    internal const int MaximumInstructions = 4096;
+    // Keeps each method far below engine local limits, as .NET's JIT stops inlining into a method once it has 90% of the
+    // 1,024 locals it tracks (lvaHaveManyLocals); ManagedInliningBudget bounds its instructions.
     internal const int MaximumLocals = 1024;
 
     public CilMethodBody Inline(
@@ -39,10 +38,17 @@ internal sealed class ManagedMethodInliner(
         ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(instructionEntryStacks);
+        var budget = ManagedInliningBudget.Of(body);
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
         var pinned = body.PinnedLocals.ToBuilder();
-        var expanded = new List<PendingInstruction>(body.Instructions.Length);
+        var expanded = new PendingInstructions(body.Instructions.Length);
+        // The instructions from each of the body's on that are not nops.
+        var remaining = new int[body.Instructions.Length + 1];
+        for (var index = body.Instructions.Length - 1; index >= 0; index--)
+        {
+            remaining[index] = remaining[index + 1] + (body.Instructions[index].Operation == CilOperation.Nop ? 0 : 1);
+        }
         var offsets = new Dictionary<int, int>();
         var producers = new StackSlotProducers(body, instructionEntryStacks);
         var joined = _joinedAddresses.Create(body, instructionEntryStacks);
@@ -53,6 +59,7 @@ internal sealed class ManagedMethodInliner(
         // The methods copied in, with those their own bodies had copied in (InlinedMethods).
         var inlined = body.InlinedMethods.ToBuilder();
         var loops = LoopSpans.Of(body);
+        var receivedLocals = ReceiverAddressedLocals.Of(body, instructionEntryStacks, producers);
         var exposed = body.Instructions
             .Where((instruction, index) => instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress &&
                 !ReadsFieldOnly(body, index))
@@ -84,12 +91,19 @@ internal sealed class ManagedMethodInliner(
                     Nested = nested,
                     SmallOnly = smallOnly,
                     InLoop = LoopSpans.Contain(loops, instruction.Offset),
+                    ConditionsLoop = ConditionsLoop(body, callerIndex),
                     LocalAddressArguments =
                         Inlining.LocalAddressArguments.Of(body, callerIndex, instructionEntryStacks, producers, joined),
+                    ReceiverCalls = ReceiverAddressedLocals.Receiving(
+                        receivedLocals, body, callerIndex, producers, instructionEntryStacks),
                 });
             }
             if (plan is null ||
-                expanded.Count + body.Instructions.Length - callerIndex + plan.Body.Instructions.Length > MaximumInstructions ||
+                !budget.Admits(
+                    instruction.CallSite,
+                    plan,
+                    expanded.Instructions + remaining[callerIndex] + plan.Instructions,
+                    expanded.Count + body.Instructions.Length - callerIndex + plan.Body.Instructions.Length) ||
                 locals.Count + GetArgumentTypes(plan.Method).Length + plan.Body.Locals.Length + 1 > MaximumLocals ||
                 instruction.Operation == CilOperation.NewObject && WritesArgument(plan.Body, 0))
             {
@@ -192,6 +206,7 @@ internal sealed class ManagedMethodInliner(
             maximumInlineStack = Math.Max(maximumInlineStack, plan.Body.MaxStack + (instance is null ? 0 : 1));
             inlined.Add(plan.Method.CanonicalName);
             inlined.UnionWith(plan.Body.InlinedMethods);
+            budget.Charge(plan);
             changed = true;
         }
 
@@ -225,6 +240,7 @@ internal sealed class ManagedMethodInliner(
             Instructions = instructions.MoveToImmutable(),
             ExceptionRegions = [.. body.ExceptionRegions.Select(region => Remap(region, offsets))],
             InlinedMethods = inlined.ToImmutable(),
+            Inlining = budget.Cost,
         };
     }
 
@@ -253,7 +269,7 @@ internal sealed class ManagedMethodInliner(
         ImmutableArray<CliValueKind>.Builder locals,
         ImmutableArray<CliTypeIdentity>.Builder localTypes,
         ImmutableHashSet<int>.Builder pinned,
-        List<PendingInstruction> expanded)
+        PendingInstructions expanded)
     {
         var (argumentStart, calleeLocalStart) = AppendInlineLocals(
             plan,
@@ -313,7 +329,7 @@ internal sealed class ManagedMethodInliner(
         ImmutableArray<CliValueKind>.Builder locals,
         ImmutableArray<CliTypeIdentity>.Builder localTypes,
         ImmutableHashSet<int>.Builder pinned,
-        List<PendingInstruction> expanded)
+        PendingInstructions expanded)
     {
         var (argumentStart, calleeLocalStart) = AppendInlineLocals(
             plan,
@@ -436,6 +452,17 @@ internal sealed class ManagedMethodInliner(
         instruction.Operation == CilOperation.LoadArgumentAddress && !ReadsFieldOnly(body, index)).Any(instruction =>
         ((CilOperand.Index)instruction.Operand).Value == argument);
 
+    // Whether the call's result is the condition of a backward brtrue right after it, past nops: the loop goes round
+    // again when the call returns true, as a foreach's MoveNext decides.
+    private static bool ConditionsLoop(CilMethodBody body, int index)
+    {
+        var next = index + 1;
+        while (next < body.Instructions.Length && body.Instructions[next].Operation == CilOperation.Nop) next++;
+        return next < body.Instructions.Length &&
+            body.Instructions[next] is { Operation: CilOperation.BranchIfTrue, Operand: CilOperand.BranchTarget target } &&
+            target.Offset <= body.Instructions[index].Offset;
+    }
+
     // The field load consumes the address at once, so the slot neither changes
     // nor stays reachable through it. A body ends in ret, so an address load
     // has a next instruction.
@@ -541,7 +568,7 @@ internal sealed class ManagedMethodInliner(
         int argumentStart,
         bool forwardedReceiver,
         IReadOnlyDictionary<int, CilInstruction> forwarded,
-        List<PendingInstruction> expanded)
+        PendingInstructions expanded)
     {
         var argumentTypes = GetArgumentTypes(method);
         for (var argument = argumentTypes.Length - 1;
@@ -702,6 +729,34 @@ internal sealed class ManagedMethodInliner(
     private sealed record PendingInstruction(
         CilInstruction Instruction,
         bool RemapCallerBranch);
+
+    // The instructions inlining has written so far, counting those that are not nops.
+    private sealed class PendingInstructions(int capacity)
+    {
+        private readonly List<PendingInstruction> _items = new(capacity);
+
+        internal int Count => _items.Count;
+
+        internal int Instructions { get; private set; }
+
+        internal PendingInstruction this[int index]
+        {
+            get => _items[index];
+            set
+            {
+                Instructions += Counts(value) - Counts(_items[index]);
+                _items[index] = value;
+            }
+        }
+
+        internal void Add(PendingInstruction item)
+        {
+            _items.Add(item);
+            Instructions += Counts(item);
+        }
+
+        private static int Counts(PendingInstruction item) => item.Instruction.Operation == CilOperation.Nop ? 0 : 1;
+    }
 
     // Each backward branch closes a loop from its target to the branch itself.
 }

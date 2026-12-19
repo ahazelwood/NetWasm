@@ -1,6 +1,6 @@
 {
-  "dotnetSdk": "11.0.100",
-  "roslynCompiler": "5.12.0-1.26529.118",
+  "dotnetSdk": "11.0.101",
+  "roslynCompiler": "5.12.0-1.26569.104",
   "binaryen": "132",
   "wabt": "1.0.41",
   "node": "26.7.0",
@@ -31,11 +31,11 @@
     },
     "gccLibatomicSource": {
       "version": "14.2.0-4ubuntu2~24.04.1",
-      "descriptorUrl": "https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-14/gcc-14_14.2.0-4ubuntu2~24.04.1.dsc",
+      "descriptorUrl": "https://launchpad.net/ubuntu/+archive/primary/+files/gcc-14_14.2.0-4ubuntu2~24.04.1.dsc",
       "descriptorSha256": "50950080874a6ec6780dd60c243e21d9cda9d736bb32bca98d16095d27cc01b5",
-      "sourceArchiveUrl": "https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-14/gcc-14_14.2.0.orig.tar.gz",
+      "sourceArchiveUrl": "https://launchpad.net/ubuntu/+archive/primary/+files/gcc-14_14.2.0.orig.tar.gz",
       "sourceArchiveSha256": "768c314c11eeab56ccebb91eb42ec4a41122fa94f0d83400126401942622197b",
-      "debianPatchUrl": "https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-14/gcc-14_14.2.0-4ubuntu2~24.04.1.debian.tar.xz",
+      "debianPatchUrl": "https://launchpad.net/ubuntu/+archive/primary/+files/gcc-14_14.2.0-4ubuntu2~24.04.1.debian.tar.xz",
       "debianPatchSha256": "cfece214c2fb790ef5f3baffb9a53e40618e7ae12d053610b251e94d77d08ade"
     },
     "winArm64LldCMakeFlags": [
@@ -147,7 +147,7 @@
         "packagedNodeExecutableSha256": "2e08e8c427149a3f383c175d575699b7e9b9b25683aa3bd300becf394ba09542",
         "libatomicExecutableSha256": "9d8a34468e614a71a6427dbabb0ac24eb8cb1e324dc6aa3bf95eb6f59201f000",
         "libatomic": {
-          "url": "https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-14/libatomic1_14.2.0-4ubuntu2~24.04.1_amd64.deb",
+          "url": "https://launchpad.net/ubuntu/+archive/primary/+files/libatomic1_14.2.0-4ubuntu2~24.04.1_amd64.deb",
           "sha256": "fe49cbbc7be753528380c724a8eef5f1e31dffa9221f692c5069048d81c7449d"
         },
         "nodeRoot": "node-v26.7.0-linux-x64",
@@ -169,7 +169,7 @@
         "packagedNodeExecutableSha256": "42092458a713f37d01be997f7e178f507b522e9dd502815cd66579fc96147ca0",
         "libatomicExecutableSha256": "2896f2608b49113496e6872c77cb591f51f4e646fec01e59f517a971199979fe",
         "libatomic": {
-          "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/g/gcc-14/libatomic1_14.2.0-4ubuntu2~24.04.1_arm64.deb",
+          "url": "https://launchpad.net/ubuntu/+archive/primary/+files/libatomic1_14.2.0-4ubuntu2~24.04.1_arm64.deb",
           "sha256": "fdeab74e7ad8572cf69c7024e8040c7ac851f6e667d35f0d429e7a0352840f73"
         },
         "nodeRoot": "node-v26.7.0-linux-arm64",

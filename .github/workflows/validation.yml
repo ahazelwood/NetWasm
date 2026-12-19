@@ -27,6 +27,9 @@ permissions:
   contents: read
   actions: read
 
+# Each lane has enough shards that its longest one runs for about an hour at the
+# timings it plans on, about half of the 120-minute limit, so slower runners
+# or growth in the suite do not reach it.
 jobs:
   # Every class that runs differential fixtures, on the linked runtime with a
   # collection before every allocation, under each collector: a reference the
@@ -42,7 +45,7 @@ jobs:
     uses: ./.github/workflows/compiler-tests.yml
     with:
       ref: ${{ inputs.ref }}
-      shards: '[1, 2, 3, 4, 5, 6]'
+      shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9]'
       timings: eng/compiler-test-full-durations.json
       classes: eng/compiler-gc-stress-classes.txt
       corpus-backend: linked
@@ -64,7 +67,7 @@ jobs:
     uses: ./.github/workflows/compiler-tests.yml
     with:
       ref: ${{ inputs.ref }}
-      shards: '[1, 2, 3, 4, 5, 6]'
+      shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9]'
       timings: eng/compiler-test-full-durations.json
       classes: eng/compiler-gc-stress-classes.txt
       corpus-backend: linked
@@ -86,29 +89,34 @@ jobs:
           - name: O0
             key: o0
             optimization: O0
+            shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]'
           - name: O1
             key: o1
             optimization: O1
+            shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]'
           - name: O0 (compact, GC stress)
             key: o0-compact-gc-stress
             optimization: O0
             corpus-backend: linked
             collector: compact
             gc-stress: true
+            shards: '[1, 2, 3, 4, 5, 6, 7, 8]'
           - name: O1 (compact)
             key: o1-compact
             optimization: O1
             corpus-backend: linked
             collector: compact
+            shards: '[1, 2, 3, 4, 5, 6, 7, 8]'
           - name: O1 (netwasmgen)
             key: o1-netwasmgen
             optimization: O1
             corpus-backend: linked
             collector: netwasmgen
+            shards: '[1, 2, 3, 4, 5, 6, 7, 8]'
     uses: ./.github/workflows/compiler-tests.yml
     with:
       ref: ${{ inputs.ref }}
-      shards: '[1, 2, 3, 4, 5, 6, 7, 8]'
+      shards: ${{ matrix.shards }}
       timings: eng/compiler-test-full-durations.json
       classes: eng/compiler-gc-stress-classes.txt
       corpus-backend: ${{ matrix.corpus-backend || '' }}
@@ -129,9 +137,39 @@ jobs:
     uses: ./.github/workflows/compiler-tests.yml
     with:
       ref: ${{ inputs.ref }}
-      shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]'
+      shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]'
       timings: eng/compiler-test-compiled-units-durations.json
       classes: eng/compiler-gc-stress-classes.txt
       compiled-units: verify
       timeout-minutes: 120
       artifact-prefix: compiled-units-timings
+
+  # What this run tested, written only when every job above passed, so a release of the same source (or one whose
+  # git diff from it changes documentation only) reuses this run: release.yml's qualified job.
+  qualification:
+    name: Run receipt
+    needs: [gc-stress, speed-preset, optimization-levels, compiled-units]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the tested source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Write the run receipt
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/qualification"
+          python3 eng/ci-qualification.py create-run \
+            --repository "$GITHUB_REPOSITORY" \
+            --workflow .github/workflows/validation.yml \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --output "$RUNNER_TEMP/qualification/ci-qualification.json"
+      - name: Retain the run receipt
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: validation-qualification
+          path: ${{ runner.temp }}/qualification/ci-qualification.json
+          if-no-files-found: error
+          retention-days: 14
