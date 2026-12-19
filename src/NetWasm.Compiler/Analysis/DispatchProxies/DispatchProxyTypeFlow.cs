@@ -17,12 +17,25 @@ namespace NetWasm.Compiler.Analysis.DispatchProxies;
 // of a conditional, locals, static Type fields, arrays of typeofs, Type.GetType of a constant name), and every pairing
 // of the two. An argument the walk cannot follow adds nothing: Create throws PlatformNotSupportedException for a pair no
 // call names.
-internal sealed class DispatchProxyTypeFlow(
-    ICalledMethodResolver calls,
-    ITypeOperandResolver typeOperands,
-    ConstantTypeNames names,
-    EntityKey create)
+internal sealed class DispatchProxyTypeFlow
 {
+    private readonly ICalledMethodResolver _calls;
+    private readonly ITypeOperandResolver _typeOperands;
+    private readonly ConstantTypeNames _names;
+    // A callee's IL as written, which the walk summarizes where a Type comes back from a helper.
+    private readonly IOriginalBodyReader _originals;
+    private readonly EntityKey _create;
+
+    public DispatchProxyTypeFlow(ICalledMethodResolver calls, ITypeOperandResolver typeOperands, ConstantTypeNames names,
+        IOriginalBodyReader originals, EntityKey create)
+    {
+        _calls = calls ?? throw new ArgumentNullException(nameof(calls));
+        _typeOperands = typeOperands ?? throw new ArgumentNullException(nameof(typeOperands));
+        _names = names ?? throw new ArgumentNullException(nameof(names));
+        _originals = originals ?? throw new ArgumentNullException(nameof(originals));
+        _create = create;
+    }
+
     // Each body's pairs, while the program carries the same body.
     private readonly ConcurrentDictionary<string, (CilMethodBody Body, int Fields,
         ImmutableArray<(CliTypeIdentity Interface, CliTypeIdentity Proxy)> Pairs)> _found = new(StringComparer.Ordinal);
@@ -37,7 +50,7 @@ internal sealed class DispatchProxyTypeFlow(
         ArgumentNullException.ThrowIfNull(methods);
         lock (_pairs)
         {
-            var flow = new TypeSetFlow(calls, typeOperands, _fields, names);
+            var flow = new TypeSetFlow(_calls, _typeOperands, _fields, _names, _originals.Read);
             int version;
             do
             {
@@ -75,7 +88,7 @@ internal sealed class DispatchProxyTypeFlow(
             .ThenBy(pair => pair.Proxy.CanonicalName, StringComparer.Ordinal)];
 
     private bool Calls(CilMethodBody body) => body.Instructions.Any(instruction =>
-        calls.Calls(instruction, create));
+        _calls.Calls(instruction, _create));
 
     private static bool StoresTypes(CilMethodBody body) =>
         body.Instructions.Any(instruction => instruction.Operation == CilOperation.StoreStaticField) &&
@@ -89,7 +102,7 @@ internal sealed class DispatchProxyTypeFlow(
         var found = ImmutableArray.CreateBuilder<(CliTypeIdentity, CliTypeIdentity)>();
         foreach (var instruction in body.Instructions)
         {
-            if (!calls.Calls(instruction, create) ||
+            if (!_calls.Calls(instruction, _create) ||
                 !values.TryGetValue(instruction.Offset, out var stack) ||
                 stack[^2] is not { Kind: TypeSetKind.Types } interfaces || stack[^1] is not { Kind: TypeSetKind.Types } proxies)
             {

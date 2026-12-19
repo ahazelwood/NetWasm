@@ -62,6 +62,7 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.DelegateMethodRewriter",
         "NetWasm.Compiler.Analysis.Devirtualization.ExactReceiverDevirtualizer",
         "NetWasm.Compiler.Analysis.DispatchProxies.DispatchProxyReducer",
+        "NetWasm.Compiler.Analysis.DispatchProxies.DispatchProxyTypeFlow",
         "NetWasm.Compiler.Analysis.DispatchSiteTargetSelector",
         "NetWasm.Compiler.Analysis.DynamicCasts.DynamicCastHelperResolver",
         "NetWasm.Compiler.Analysis.DynamicCasts.DynamicInterfaceCastableProgramReducer",

@@ -26,7 +26,8 @@ internal static class DispatchProxyLowering
         IImplementedInterfaceResolver implementedInterfaces,
         IBaseTypeResolver baseTypes,
         ICalledMethodResolver calls,
-        ITypeOperandResolver typeOperands)
+        ITypeOperandResolver typeOperands,
+        IOriginalBodyReader originals)
     {
         // No generator: the program does not reference NetWasm's System.Reflection.DispatchProxy, so there is nothing to lower.
         if (metadata.Types.FirstOrDefault(type => type.FullName == "System.Reflection.DispatchProxyGenerator") is not { } generator)
@@ -62,7 +63,7 @@ internal static class DispatchProxyLowering
                 type.Name.StartsWith("generatedProxy_", System.StringComparison.Ordinal)),
             planner, typeIdentities, baseTypes, implementedInterfaces, methodRepository, methodInstances);
         var typeFlow = new DispatchProxyTypeFlow(calls, typeOperands,
-            new ConstantTypeNames(metadata.Types, typeIdentities, coreLibrary), create.Key);
+            new ConstantTypeNames(metadata.Types, typeIdentities, coreLibrary), originals, create.Key);
         var typeArguments = Instance(typePlaceholder).Signature.ParameterSignatureTypes;
         return new DispatchProxyReducer(calls, genericPlaceholder.Key, new(typePlaceholder.Key, typeArguments),
             Instance(invalidGeneric), Instance(notCompiled), planner, typeFlow, generated, runtime,

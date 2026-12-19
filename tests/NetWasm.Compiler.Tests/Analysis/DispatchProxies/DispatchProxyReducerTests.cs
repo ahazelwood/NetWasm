@@ -261,7 +261,8 @@ public sealed class DispatchProxyReducerTests
     // The program's types and methods, answering every question the reducer and its planner, type flow and loaded
     // classes ask; and the rewriter, recording each body's replacements.
     private sealed class World : ITypeDefinitionResolver, IMethodRepository, IImplementedInterfaceResolver, IBaseTypeResolver,
-        ITypeIdentityResolver, IMethodInstanceResolver, ITypeOperandResolver, ICalledMethodResolver, IAttributeQueryBodyRewriter
+        ITypeIdentityResolver, IMethodInstanceResolver, ITypeOperandResolver, ICalledMethodResolver, IAttributeQueryBodyRewriter,
+        IOriginalBodyReader
     {
         private readonly Dictionary<CliTypeIdentity, TypeDefinitionModel> _types = [];
         private readonly Dictionary<EntityKey, CliTypeIdentity> _identities = [];
@@ -382,7 +383,8 @@ public sealed class DispatchProxyReducerTests
             var planner = new DispatchProxyPlanner(this, this, this, this, DispatchProxy,
                 ImmutableDictionary<AssemblyIdentity, MetadataReader>.Empty);
             var generated = new DispatchProxyGeneratedClasses(_generated, planner, this, this, this, this, this);
-            var typeFlow = new DispatchProxyTypeFlow(this, this, new ConstantTypeNames([], this, Core), CreateByType.Definition.Key);
+            var typeFlow = new DispatchProxyTypeFlow(this, this, new ConstantTypeNames([], this, Core), this,
+                CreateByType.Definition.Key);
             return new DispatchProxyReducer(this, GenericPlaceholder, new(TypePlaceholder.Definition.Key, [Type, Type]),
                 InvalidGeneric, NotCompiled, planner, typeFlow, generated, Runtime, this);
         }
@@ -408,6 +410,9 @@ public sealed class DispatchProxyReducerTests
             ((CilOperand.TypeIdentity)instruction.Operand).Value;
 
         public MethodInstanceModel? Resolve(CilInstruction instruction) => (instruction.Operand as CilOperand.MethodInstance)?.Value;
+
+        // No callee's IL is read: every Type these bodies pass is a typeof in the body itself.
+        public ValidatedControlFlowGraph? Read(MethodInstanceModel method) => null;
 
         public CilMethodBody Rewrite(CilMethodBody body, ImmutableDictionary<int, AttributeCilFragment> replacements)
         {
