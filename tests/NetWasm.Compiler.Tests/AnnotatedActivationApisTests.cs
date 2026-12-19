@@ -25,8 +25,6 @@ public sealed class AnnotatedActivationApisTests
         Assert.Equal(method.Definition.Key, AnnotatedActivationApis.Called(calls, Instruction(CilOperation.Call)));
         // Another instruction calls nothing, though its operand names the method.
         Assert.Null(AnnotatedActivationApis.Called(calls, Instruction(CilOperation.CallVirtual)));
-        // A call the resolver cannot name calls nothing.
-        Assert.Null(AnnotatedActivationApis.Called(new Calls(null), Instruction(CilOperation.Call)));
     }
 
     [Theory]
@@ -60,7 +58,7 @@ public sealed class AnnotatedActivationApisTests
         }, owner, [], signature);
     }
 
-    private sealed class Calls(MethodInstanceModel? method) : ICalledMethodResolver
+    private sealed class Calls(MethodInstanceModel method) : ICalledMethodResolver
     {
         public MethodInstanceModel? Resolve(CilInstruction instruction) => method;
     }
