@@ -438,6 +438,6 @@ internal sealed record MarkedMemberPlaceholder(MarkedMemberPlaceholderKind Kind,
 
 internal sealed class MarkedMemberPlaceholders(ImmutableArray<MarkedMemberPlaceholder> placeholders)
 {
-    public MarkedMemberPlaceholder? Find(EntityKey method) =>
+    internal MarkedMemberPlaceholder? Find(EntityKey method) =>
         placeholders.FirstOrDefault(placeholder => placeholder.Method == method);
 }

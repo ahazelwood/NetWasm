@@ -155,13 +155,13 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     [Fact]
     public void AnnotatedActivationsResolveTheirContractMembers()
     {
-        using var fixture = new Fixture(activatorMembers: 4, markedMembers: 4);
+        using var fixture = new Fixture(activatorMembers: 4, markedMembers: 5);
 
         Assert.IsType<NetWasm.Compiler.Analysis.Activation.AnnotatedActivationReducer>(fixture.Services().AnnotatedActivations);
         // MarkedMembers' placeholders resolve too (MarkedMembersResolveTheirContractMembers).
         Assert.Equal(["ConstructAnnotated", "CreateAnnotatedInstance", "NotAnnotated"],
             fixture.MethodResolutions.Select(method => method.Name)
-                .Where(name => name is not ("Constructor" or "Default" or "IsParamArray" or "Value"))
+                .Where(name => name is not ("Constructor" or "Default" or "IsParamArray" or "Members" or "Value"))
                 .Order(StringComparer.Ordinal));
     }
 
