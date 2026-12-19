@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Analysis.Inlining;
 
@@ -24,18 +26,34 @@ internal sealed record ManagedInliningRequest(
     // A backward branch of the caller spans the call, so it runs repeatedly.
     public bool InLoop { get; init; }
 
+    // The call's result is the condition of a backward branch right after it, which goes round the loop again when it
+    // is true, as the call of a foreach's MoveNext is.
+    public bool ConditionsLoop { get; init; }
+
     // The positions, among the callee's parameters, of the arguments that are the address of one of the caller's
     // locals or arguments, which the caller keeps in memory while the callee is a call, and in registers once it is
     // inlined.
     public ImmutableHashSet<int> LocalAddressArguments { get; init; } = [];
+
+    // The calls whose receiver is the address of the same local as this call's, where the body takes that local's
+    // address for nothing else (ReceiverAddressedLocals); null where the receiver is not such a local's.
+    public LocalReceiverCalls? ReceiverCalls { get; init; }
 }
 
 internal sealed record ManagedInliningPlan(
     MethodInstanceModel Method,
     CilMethodBody Body)
 {
-    public ImmutableDictionary<int, ImmutableArray<CliValueKind>>
+    public StackDictionary
         InstructionEntryStacks
     { get; init; } =
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty;
+        StackDictionary.Empty;
+
+    // The bytes of the callee's IL that specialization left (ManagedInliningResolver.RemainingILBytes), the size .NET's
+    // JIT weighs a callee by.
+    public required int ILBytes { get; init; }
+
+    // The instructions of the body that are not nops.
+    public int Instructions { get; } =
+        Body.Instructions.Count(static instruction => instruction.Operation != CilOperation.Nop);
 }

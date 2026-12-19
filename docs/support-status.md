@@ -79,7 +79,14 @@ service) or NetWasm's Node.js and browser hosts, must implement the imports
 declared by the selected world. NetWasm never uses WASI Preview 1; an engine
 without the Component Model can load a plain core module (`<OutputType>CoreModule</OutputType>`),
 which has no WASI, so its system APIs throw `PlatformNotSupportedException`
-unless the host provides those services through the module's world.
+unless the host provides those services through the module's world. Besides its
+world, such a module imports one function of NetWasm's when the program uses
+randomized hashing (string hash codes, `HashCode`, and the dictionaries and
+records built on them) or creates an unseeded `Random`: `get-random-u64` from
+`cm32p2|netwasm:runtime/random@1` (`cm64p2|` on wasm64). It takes nothing and
+returns an `i64` of fresh random bits on every call; they seed randomized
+hashing against hash flooding, so the host should take them from a secure
+source.
 
 | Project | Output | Runs in |
 | --- | --- | --- |
@@ -88,7 +95,7 @@ unless the host provides those services through the module's world.
 | HTTP service (a Component whose world is `service`) | Component, `wasi:http/service` | `wasmtime serve`, Spin, wasmCloud |
 | WIT worker (`<OutputType>WitWebWorker</OutputType>`) | Component with the application's world | Browser workers |
 | JavaScript module (`<OutputType>JsModule</OutputType>`) | Raw core module and NetWasm's JavaScript host | Browser pages and workers, Node.js |
-| Plain core module (`<OutputType>CoreModule</OutputType>`) | Self-contained core module importing only its world, no WASI | Any engine with the required features |
+| Plain core module (`<OutputType>CoreModule</OutputType>`) | Self-contained core module importing only its world (and NetWasm's random bits when it uses randomized hashing), no WASI | Any engine with the required features |
 
 ## Conditional capabilities and deployment inputs
 
@@ -145,15 +152,17 @@ component), which an application can replace with its own.
 | Area | Available | Not available |
 | --- | --- | --- |
 | Files and directories | `System.IO.File`, `FileStream`, `Directory`, `DirectoryInfo`, `FileInfo`, `Path` and their readers and writers over WASI 0.3's filesystem, within the directories the host grants (`dotnet run` grants the working directory and a private temporary directory; a published command takes `--dir` in the Node.js launcher or Wasmtime). A browser page or worker mounts files with NetWasm's mount API. | Permissions, ownership, locking, watching, and paths outside the granted directories. |
-| Networking | `System.Net.Sockets` (`Socket`, `TcpClient`, `TcpListener`, `UdpClient`, `NetworkStream`) and `Dns` over WASI 0.3's sockets, blocking and asynchronous, wherever the host supplies them (NetWasm's Node.js launcher, as `dotnet run` uses, and Wasmtime do; a browser has none); WebSockets (`ClientWebSocket`, `WebSocket.CreateFromStream`), `wss://` included; TLS clients through `SslStream` over the host's `wasi:tls` (NetWasm's Node.js launcher, and Wasmtime with `-S tls`), which `SocketsHttpHandler` (HTTP/1.1, HTTP/2, proxies, authentication), `wss://` and `SmtpClient`'s `EnableSsl` use (for a host without `wasi:tls`, `NetWasmTlsSupport` set to false leaves the import out); `HttpClient` over `wasi:http`, blocking (`HttpClient.Send`, `HttpWebRequest.GetResponse`, `WebClient`'s synchronous methods) and asynchronous, and HTTP services that answer it. | Non-blocking connect, accept and datagrams (a non-blocking stream socket sends and receives what is ready, as on Linux), socket timeouts, `Poll`/`Select`, Unix domain sockets, multicast and broadcast, binding a dual-mode socket to the IPv6 wildcard, reverse DNS, WebSocket compression, HTTP/3 (no QUIC), and what `wasi:tls` lacks: TLS server mode, client certificates, ALPN (HTTP/2 over TLS falls back to HTTP/1.1), reporting the negotiated protocol or the server's certificate, and accepting a certificate the host rejects. A program that can reach TLS imports `wasi:tls`, so it needs a host that has it. |
+| Networking | `System.Net.Sockets` (`Socket`, `TcpClient`, `TcpListener`, `UdpClient`, `NetworkStream`) and `Dns` over WASI 0.3's sockets, blocking and asynchronous, wherever the host supplies them (NetWasm's Node.js launcher, as `dotnet run` uses, and Wasmtime do; a browser has none); WebSockets (`ClientWebSocket`, `WebSocket.CreateFromStream`), `wss://` included; TLS clients through `SslStream` over the host's `wasi:tls` (NetWasm's Node.js launcher, and Wasmtime with `-S tls`), which `SocketsHttpHandler` (HTTP/1.1, HTTP/2, proxies, authentication), `wss://` and `SmtpClient`'s `EnableSsl` use (for a host without `wasi:tls`, `NetWasmTlsSupport` set to false leaves the import out); `HttpClient` over `wasi:http`, blocking (`HttpClient.Send`, `HttpWebRequest.GetResponse`, `WebClient`'s synchronous methods) and asynchronous, and HTTP services that answer it; server-sent events (`System.Net.ServerSentEvents`: `SseParser` over any stream, such as an `HttpClient` response's, and `SseFormatter`). | Non-blocking connect, accept and datagrams (a non-blocking stream socket sends and receives what is ready, as on Linux), socket timeouts, `Poll`/`Select`, Unix domain sockets, multicast and broadcast, binding a dual-mode socket to the IPv6 wildcard, reverse DNS, WebSocket compression, HTTP/3 (no QUIC), and what `wasi:tls` lacks: TLS server mode, client certificates, ALPN (HTTP/2 over TLS falls back to HTTP/1.1), reporting the negotiated protocol or the server's certificate, and accepting a certificate the host rejects. A program that can reach TLS imports `wasi:tls`, so it needs a host that has it. |
 | CLI and processes | Command-line arguments, environment variables, standard input, output and error, the exit code (`Environment.ExitCode` or `Main`'s result), `Environment.Exit` and `Environment.FailFast`. | `System.Diagnostics.Process`, child-process creation, shell execution, process enumeration and ambient machine/user/process discovery. |
-| Concurrency | Single-reactor `Task`, `ValueTask`, cancellation, timers and readiness-driven continuations; synchronous I/O APIs over WASI's asynchronous operations inside a command or an async export. | Managed threads, workers sharing the managed heap, a managed thread pool, `Task.Run` parallelism, blocking waits on a task, and shared-memory/atomic threading semantics. Source-compatibility shims do not provide concurrency. |
+| Concurrency | Single-reactor `Task`, `ValueTask`, cancellation, timers and readiness-driven continuations; synchronous I/O APIs over WASI's asynchronous operations inside a command or an async export; TPL Dataflow (`System.Threading.Tasks.Dataflow`), whose blocks run their delegates on the reactor one at a time, so `MaxDegreeOfParallelism` above 1 interleaves asynchronous delegates at their awaits without running two at once. | Managed threads, workers sharing the managed heap, a managed thread pool, `Task.Run` parallelism, blocking waits on a task (including a synchronous `DataflowBlock.Receive` that has to wait for an item, which throws `PlatformNotSupportedException`), and shared-memory/atomic threading semantics. Source-compatibility shims do not provide concurrency. |
 | Host and browser services | Explicit application WIT imports and explicit JavaScript imports in the applicable output mode. | Implicit DOM, fetch, storage, registry, proxy, certificate-store or other ambient OS/browser services. |
 
 The timer entry in this profile means `TimeProvider`, `ITimer`,
 `PeriodicTimer`, `System.Threading.Timer`, cancellation deadlines and
-framework-owned delay/wait timers. `TaskFactory` is absent; use the retained
-direct `Task` APIs and reactor continuations.
+framework-owned delay/wait timers. `TaskFactory` (`Task.Factory`,
+`StartNew`, `ContinueWhenAll`/`ContinueWhenAny` and `FromAsync`) runs its work
+on the reactor like the direct `Task` APIs; `TaskCreationOptions.LongRunning`
+does not start a thread.
 
 This table describes the public managed compatibility boundary. It does not
 forbid Hosting from using a capability internally, nor does it turn every
@@ -183,23 +192,25 @@ frames' C# lines; see [debug information](#debug-information-dwarf).
 
 ### Type names
 
-A program carries no type names itself. `NetWasmTypeNames`, on in every
-configuration, writes every type's names, and the names of the assemblies
-`Type.Assembly` can return, to `<program>.wasm.type-symbols` beside the program
-when the program reads a name, and the program loads them at startup (see
+A program carries no type names itself. `NetWasmTypeNames=Full`, the default in
+every configuration, writes every type's names to `<program>.wasm.type-symbols`
+beside the program when the program reads a name, and the program loads them at
+startup (see
 [program sidecars](diagnostics.md#program-sidecars)). A program that never reads
 a name carries neither the names nor the code that loads them. Names form as
 .NET forms them: `typeof(List<int>).FullName` is
 ``System.Collections.Generic.List`1[[System.Int32, NetWasm.CoreLib, Version=…, Culture=neutral, PublicKeyToken=null]]``,
 its `ToString()` is ``System.Collections.Generic.List`1[System.Int32]``, and
 `Assembly.FullName` and `GetName()` read the assembly's display name. CoreLib's
-assembly is `NetWasm.CoreLib`, where .NET's is `System.Private.CoreLib`.
+assembly is `NetWasm.CoreLib`, where .NET's is `System.Private.CoreLib`. An
+assembly's name does not depend on `NetWasmTypeNames`: a program that reads one
+carries its assemblies' names in its own module.
 
-Built with `NetWasmTypeNames=false`, or run where its host mounts no sidecars, a
-program has no type names. `Type.Name`, `Type.FullName` and `Type.ToString()`
+Built with `NetWasmTypeNames` set to `ExceptionTypeNamesOnly` or `None`, or run
+where its host mounts no sidecars, a program has no type names. `Type.Name`, `Type.FullName` and `Type.ToString()`
 return `type#<id>`, the type's runtime type ID in decimal (`type#37`), whether
 the `Type` came from `typeof` or `GetType()`. `Type.Namespace` returns `null`,
-and `Type.AssemblyQualifiedName` returns `type#37, <Assembly name unavailable>`.
+and `Type.AssemblyQualifiedName` returns `type#37, ` and the assembly's name.
 The default `Object.ToString()` returns the same text, and `Exception.ToString()`
 and framework messages that name a type use it. Each type has its own text, the
 same however code reaches the type, so a dictionary keyed by type name keeps
@@ -305,6 +316,50 @@ delegate. `Expression.Invoke` of a
 lambda expression works, and of any other delegate-typed expression throws
 `PlatformNotSupportedException`.
 
+`Type.GetMethod(name, bindingAttr, binder, types, modifiers)` on a `typeof(X)`
+receiver, whose name, flags and parameter types are constants (`typeof(T)`, or
+`typeof(T).MakeByRefType()`), and whose binder and modifiers are null, returns
+the `MethodInfo` desktop returns, found when compiling: the most derived
+class's method of that name and those exact parameter types, a private or
+static one only on `X` itself, or null. Only a `typeof(X)` receiver written at
+the call is answered. A `Type` that arrives any other way (`obj.GetType()`, an
+argument, a field, a local or another call) is not, and the lookup on it throws
+`PlatformNotSupportedException`: looking members up by name on any `Type` is
+reflection NetWasm does not support, as trimmed and Native AOT apps cannot rely
+on it for an unannotated `Type` either (the trimmer warns about those lookups).
+On `typeof(X)` the lookup also throws
+`PlatformNotSupportedException` where a method of that name and parameter count
+that merely accepts those types, or a generic method of that name, could change
+the binder's answer, for a generic type definition such as `typeof(List<>)`,
+and for flags other than `DeclaredOnly`, `Instance`, `Static`, `Public` and
+`NonPublic`.
+
+`Type.GetProperty` and `Type.GetField` are answered the same way, on a
+`typeof(X)` receiver only, when their name is a constant, with constant flags
+(`GetField(name)` and `GetProperty(name)` use `Instance | Static | Public`), and
+for `GetProperty` a constant return type and index parameter types
+(`typeof(T)`, `new[] { ... }`, `Type.EmptyTypes`) and a null binder and
+modifiers. `GetField` returns the most derived field of that name the flags
+find. `GetProperty` returns the `PropertyInfo` of the one signature the visible
+properties of that name share (a derived property that overrides or hides one
+of the same type replaces it), or, with index parameter types, of the indexer
+whose index parameters are exactly those types, or null. As with `GetMethod`, a
+private or static member counts only on `X` itself. Unsupported flags, a
+non-constant argument, and a property lookup the binder would decide otherwise
+throw `PlatformNotSupportedException`: properties of that name with different
+signatures (desktop throws `AmbiguousMatchException`, or binds by assignability
+when a return type is given), and an indexer that merely accepts the index
+types. `TypeInfo.GetDeclaredProperty` and `GetDeclaredField` and
+`RuntimeReflectionExtensions.GetRuntimeProperty` and `GetRuntimeField` pass the
+name on from library code, so they are not answered, as `GetDeclaredMethod` and
+`GetRuntimeMethod` are not. Any other member lookup on a `Type` (`GetMethods`,
+`GetProperties`, `GetFields`, and these three on any receiver but `typeof(X)` or
+with a non-constant argument) throws `PlatformNotSupportedException`. A program
+carries a `MethodInfo`, `PropertyInfo` or `FieldInfo` only for the members such
+a lookup names. The answer describes the member (its name, type, declaring type
+and parameters); `MethodInfo.Invoke`, `PropertyInfo.GetValue` and `SetValue` on
+it still throw `PlatformNotSupportedException`.
+
 ## Complete / supported package profiles
 
 ### `System.IO.Hashing` and `System.Formats.Cbor`
@@ -344,6 +399,7 @@ separately.
 | Bounded custom attribute queries | Queries on a type, an assembly or a module the compiler can name, with any filter (an attribute type, an interface or none) through every overload, `DescriptionAttribute`, and user-defined attributes, including closed generics, are available on raw wasm32/wasm64 and component wasm32. Targets must be statically bounded; there is no runtime metadata database or preserve-everything fallback. See the [query profile](custom-attributes.md). |
 | Static native C interop | Ordinary `LibraryImport` and bounded raw `DllImport` declarations link declared Wasm `.a` providers. The supported profile covers scalar/pointer/byref calls, by-value structs/unions, counted arrays and input UTF-8, `SafeHandle` inputs (and, with `LibraryImport`, results, `out` and `ref` parameters), raw `DllImport` handle, `HandleRef` and pinned blittable-array marshalling as desktop .NET's runtime marshalling does it, static scalar/pointer `UnmanagedCallersOnly` callbacks, and calls through `delegate* unmanaged` function pointers across ordinary app, library, and test consumers on wasm32 and raw wasm64. Dynamic loading, broad runtime/custom marshalling (strings, delegates, element conversion), the `Fastcall` and `Swift` calling conventions, delegate conversion, native threads, and direct C++ ABI remain excluded. See the [static native profile](corelib-runtime.md#static-native-interop). |
 | Compression (`System.IO.Compression`) | `DeflateStream`, `ZLibStream`, `GZipStream` and `BrotliStream`, the Deflate, ZLib, GZip and Brotli encoders and decoders, `ZLibCompressionOptions`, and ZIP's Deflate and Deflate64 entries run .NET's own code over zlib-ng 2.2.5 and Brotli 1.1.0, the releases .NET 11 uses, compiled to WebAssembly for wasm32 and wasm64. Output matches .NET 11 byte for byte at every level. A program links the native codec code only when it uses a codec, and only the codec it uses. Zstandard throws `PlatformNotSupportedException`, as in .NET's WebAssembly builds. |
+| TAR archives (`System.Formats.Tar`) | `TarReader` and `TarWriter` read and write V7, Ustar, PAX and GNU archives on any stream, every entry type included, as .NET 11 does. `TarFile`, `TarWriter.WriteEntry` from a file and `TarEntry.ExtractToFile` work within the directories the host grants: regular files, directories and symbolic links, with modification times. NetWasm's files have no permissions, owners, hard links or device numbers, so an entry made from a file has mode `rw-r--r--` (a directory `rwxr-xr-x`), as a 022 umask leaves new files, uid and gid 0 and no user or group name, and extraction applies no mode. Extracting a hard link with `TarHardLinkMode.PreserveLink`, the default, throws `IOException` (`TarHardLinkMode.CopyContents` works), and extracting a device or FIFO throws `InvalidOperationException`, as on Windows. A FIFO, socket or device on disk is read as a regular file, since NetWasm's file system can't tell them apart. PAX extended headers are named with process ID 0 (`PaxHeaders.0`), as a NetWasm program has no process ID. |
 | Cryptography (`System.Security.Cryptography`) | Ciphers (AES, TripleDES, DES, RC2, AES-GCM, AES-CCM, ChaCha20-Poly1305), RSA, DSA, ECDsa, ECDiffieHellman and X.509 (certificates, PKCS#12 and PKCS#7, chain building with custom trust) run .NET's Linux implementation over OpenSSL 3.5, compiled to WebAssembly for wasm32 and wasm64. Output matches .NET 11 on Linux. Hashing (MD5 included), HMAC, PBKDF2 and random numbers are .NET's managed WebAssembly implementation, so a program that uses only those links no OpenSSL. `CryptoConfig.CreateFromName` creates those managed algorithms by name, matching names as desktop does, and returns null for the others. OpenSSL's random generator draws from the platform's random source and its clock from the program's clock grants. Certificate files and the system trust store are read through the host's file system; the store defaults to `/etc/ssl/certs` and `/etc/ssl/cert.pem`, which the host must make visible, and `SSL_CERT_DIR` and `SSL_CERT_FILE` choose another place. OID friendly names come from .NET's own table. AIA, CRL and OCSP downloads are not made, so revocation checking works offline. `SslStream` waits for wasi-tls. |
 | Portable diagnostics | `DiagnosticSource`, `Activity`, context propagation and Metrics run in process under the single-reactor contract. `Debug` exposes the ten documented assertion, failure and `WriteLine` overloads: retained calls are conditional on `DEBUG`, failures throw catchable `InvalidOperationException`, and output uses standard error. Debugger attributes retain ordinary metadata and string-valued contracts, but resolving a `Type` to an assembly-qualified debugger name fails with `PlatformNotSupportedException`. OS tracing, attached-debugger/provider behavior, background exporters, process/runtime metrics and reflection payload inspection are excluded. |
 | `System.Uri` | The portable parsing, resolution, escaping, `UriBuilder` and IDN/IRI profile. |

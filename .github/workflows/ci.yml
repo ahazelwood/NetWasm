@@ -108,6 +108,11 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+
       - name: Verify CI infrastructure change
         shell: bash
         env:
@@ -119,6 +124,7 @@ jobs:
             eng/tests/test_ci_qualification.py \
             eng/tests/test_classify_ci_impact.py \
             eng/tests/test_create_compiler_test_shard_filter.py \
+            eng/tests/test_fetch_moved_host_inputs.py \
             eng/tests/test_merge_compiler_test_timings.py \
             eng/tests/test_publish_release_packages.py \
             eng/tests/test_qualify_doomsharp.py \
@@ -303,8 +309,8 @@ jobs:
     if: needs.impact.outputs.scope == 'full'
     runs-on: ubuntu-24.04
     # The tests take about a minute; installing the browsers' system packages from the runner's apt mirror has taken
-    # more than ten.
-    timeout-minutes: 25
+    # more than ten, and each install attempt is held to twelve.
+    timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -322,12 +328,26 @@ jobs:
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
           package-manager-cache: false
-      - name: Run JavaScript contracts
+      # A stalled apt mirror can hold the install for the whole job: each attempt has its own limit, and a second
+      # attempt runs only when the first fails or runs out of time.
+      - name: Install Playwright browsers
+        id: playwright
+        continue-on-error: true
+        timeout-minutes: 12
         shell: bash
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npx --no-install playwright install --with-deps chromium firefox webkit
-          bash eng/test-javascript.sh
+      - name: Install Playwright browsers (second attempt)
+        if: steps.playwright.outcome == 'failure'
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium firefox webkit
+      - name: Run JavaScript contracts
+        shell: bash
+        run: bash eng/test-javascript.sh
 
   package:
     needs: impact
@@ -960,7 +980,19 @@ jobs:
         with:
           node-version: ${{ steps.toolchain.outputs.node }}
           package-manager-cache: false
+      # A stalled apt mirror can hold the install for the whole job: each attempt has its own limit, and a second
+      # attempt runs only when the first fails or runs out of time.
       - name: Install Playwright browsers
+        id: playwright
+        continue-on-error: true
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium firefox webkit
+      - name: Install Playwright browsers (second attempt)
+        if: steps.playwright.outcome == 'failure'
+        timeout-minutes: 12
         shell: bash
         run: |
           npm ci --ignore-scripts --no-audit --no-fund

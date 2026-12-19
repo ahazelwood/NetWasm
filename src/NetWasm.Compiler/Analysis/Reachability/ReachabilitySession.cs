@@ -116,6 +116,11 @@ internal sealed class ReachabilitySession : IDisposable
     // How many of the methods reached, in the order reached, the object array delegate adapters are planned for.
     internal int AdapterMethodsRead { get; set; }
 
+    // The methods reached that ask for member execution, and how many of the methods reached, in the order reached,
+    // have been read for them.
+    internal List<MethodInstanceModel> MemberExecutionDemands { get; } = [];
+    internal int MemberExecutionMethodsRead { get; set; }
+
     // Types whose handles method bodies name; RuntimeHelpers.RunClassConstructor compiles their initializers.
     internal HashSet<CliTypeIdentity> TypeHandleSeeds { get; } = [];
 
@@ -512,6 +517,14 @@ internal sealed class ReachabilitySession : IDisposable
         foreach (var parameter in target.Signature.ParameterSignatureTypes)
         {
             AddConstructedType(parameter);
+        }
+        // A Type.GetProperty a reducer answers later (RuntimeTypeMethodLookupReducer) returns a property descriptor, whose
+        // accessors are method descriptors; the program constructs their classes now, so a call on the result is not
+        // taken to have no receiver before the answer exists.
+        if (MethodLookups.MethodLookupApis.Describe(target) is { Kind: MethodLookups.LookupKind.Property })
+        {
+            AddDescriptorImplementationType(Layout.MemberDescriptorTypes.Property);
+            AddDescriptorImplementationType(Layout.MemberDescriptorTypes.Method);
         }
         if (operation != CilOperation.NewObject)
         {

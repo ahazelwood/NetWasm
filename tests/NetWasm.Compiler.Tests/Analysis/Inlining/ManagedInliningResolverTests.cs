@@ -8,6 +8,7 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Tests.Analysis.Inlining;
 
@@ -434,6 +435,39 @@ public sealed class ManagedInliningResolverTests
         Assert.Equal(resolves, resolver.Resolve(fixture.Request() with { Nested = true, SmallOnly = true }) is not null);
     }
 
+    // .NET's JIT inlines a callee within its always-inline size at any depth, so the rounds that take only small
+    // callees take one too, also when specialization made it more instructions than the small limit, as int.CompareTo's
+    // two ifs become two selects in 17 instructions: here 15 IL bytes made 17. A callee past the size still stays a call.
+    [Theory]
+    [InlineData(ManagedMethodInliningPolicy.Loops, 15, 2, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, 15, 2, true)]
+    [InlineData(ManagedMethodInliningPolicy.Loops, 17, 0, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, 17, 0, false)]
+    public void TheSmallOnlyRoundsTakeACalleeOfTheAlwaysInlineSize(
+        ManagedMethodInliningPolicy policy, int ilBytes, int made, bool resolves)
+    {
+        var fixture = new Fixture(byReferenceParameter: false, instructions: LeafBody(LeafShape.Straight, ilBytes))
+        {
+            Specialize = body => body with
+            {
+                Instructions =
+                [
+                    .. body.Instructions.SkipLast(1),
+                    .. Enumerable.Range(0, made).Select(index => new CilInstruction(ilBytes + index, ilBytes + index + 1,
+                        CilOperation.LoadInt32, new CilOperand.ConstantI4(index)) { OriginalOffset = 0 }),
+                    body.Instructions[^1],
+                ],
+            },
+            Policy = policy,
+            SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+            LeafBodyLimit = ManagedInliningResolver.LeafBodyInstructionLimit,
+            LoopBodyLimit = ManagedInliningResolver.LoopBodyInstructionLimit,
+        };
+
+        Assert.Equal(resolves, fixture.Resolver().Resolve(
+            fixture.Request() with { Nested = true, SmallOnly = true, InLoop = true }) is not null);
+    }
+
     [Theory]
     [InlineData("Ctor", true, false)]
     // Another static method of string, or an instance one named Ctor, is not the construction.
@@ -748,6 +782,62 @@ public sealed class ManagedInliningResolverTests
         Assert.Null(isStatic.Resolver().Resolve(isStatic.Request() with { InLoop = true, LocalAddressArguments = [0] }));
     }
 
+    // A value type's instance method whose result is the condition of the caller's loop, called on the address of one of
+    // the caller's locals, as a foreach calls MoveNext: the speed policy takes it within 192 IL bytes even where it loops
+    // itself, as the hash collections' enumerators skip free entries, under the receiver tier's other rules. A call that
+    // is not the loop's condition keeps the receiver tier's forward branches and 128 bytes.
+    [Theory]
+    [InlineData(ReceiverBodyShape.BackwardBranch, 59, true)]
+    [InlineData(ReceiverBodyShape.BackwardBranch, 96, true)]
+    [InlineData(ReceiverBodyShape.BackwardBranch, 97, false)]
+    [InlineData(ReceiverBodyShape.ThrowHelper, 96, true)]
+    [InlineData(ReceiverBodyShape.Straight, 97, false)]
+    [InlineData(ReceiverBodyShape.Throws, 59, false)]
+    [InlineData(ReceiverBodyShape.Allocates, 59, false)]
+    [InlineData(ReceiverBodyShape.Call, 59, false)]
+    [InlineData(ReceiverBodyShape.ManyBranches, 59, false)]
+    public void ALoopTakesAValueTypesLoopingMethodWhoseResultIsItsCondition(
+        ReceiverBodyShape shape, int instructions, bool resolves)
+    {
+        // Two IL bytes an instruction: 96 instructions are the 192 bytes.
+        Fixture Callee(ManagedMethodInliningPolicy policy, bool valueType = true, bool instance = true) =>
+            new(byReferenceParameter: false, instance: instance, valueType: valueType,
+                instructions: Spaced(ReceiverBody(shape, instructions), 2))
+            {
+                Policy = policy,
+                CalleeShape = shape == ReceiverBodyShape.Call
+                    ? (false, ManagedInliningResolver.SmallBodyInstructionLimit + 1, 1)
+                    : null,
+            };
+
+        var callee = Callee(ManagedMethodInliningPolicy.Speed);
+        var request = callee.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] };
+        Assert.Equal(resolves, callee.Resolver().Resolve(request) is not null);
+        Assert.Equal(resolves, callee.Resolver().Resolve(request with { Nested = true }) is not null);
+        Assert.Null(callee.Resolver().Resolve(request with { Nested = true, SmallOnly = true }));
+
+        // Past the receiver tier's 128 bytes, or looping, it stays a call where its result is not the loop's condition.
+        if (shape == ReceiverBodyShape.BackwardBranch || instructions > 64)
+        {
+            Assert.Null(callee.Resolver().Resolve(request with { ConditionsLoop = false }));
+        }
+        // Outside a loop, or on an address that is not a local's, it stays a call.
+        Assert.Null(callee.Resolver().Resolve(request with { InLoop = false }));
+        Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [] }));
+        Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [1] }));
+        // The size policies keep it a call.
+        foreach (var policy in new[] { ManagedMethodInliningPolicy.Loops, ManagedMethodInliningPolicy.Aggressive })
+        {
+            var sized = Callee(policy);
+            Assert.Null(sized.Resolver().Resolve(sized.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] }));
+        }
+        // A reference type's method, or a static one, does not receive a local's address as its instance.
+        var reference = Callee(ManagedMethodInliningPolicy.Speed, valueType: false);
+        Assert.Null(reference.Resolver().Resolve(reference.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] }));
+        var isStatic = Callee(ManagedMethodInliningPolicy.Speed, instance: false);
+        Assert.Null(isStatic.Resolver().Resolve(isStatic.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] }));
+    }
+
     // Counts every instruction, including the final return. Each shape starts with a forward branch over its failed
     // path, as a check does.
     private static ImmutableArray<CilInstruction> ReceiverBody(ReceiverBodyShape shape, int count)
@@ -986,6 +1076,45 @@ public sealed class ManagedInliningResolverTests
         Assert.Null(resolver.Resolve(fixture.Request()));
         Assert.Null(resolver.Resolve(fixture.Request()));
         Assert.Equal(1, fixture.SpecializerCalls);
+    }
+
+    // A body a builder laid out anew, as an async method's is, numbers its instructions by place: those it made from no
+    // IL (here twenty) count nothing, as .NET's JIT makes its own, and the rest span the IL they came from (two bytes),
+    // not the distance from their IL offsets to their places.
+    [Fact]
+    public void ABodyLaidOutAnewMeasuresTheILItCameFrom()
+    {
+        var made = Enumerable.Range(0, 10).SelectMany(static pair => new CilInstruction[]
+        {
+            new(pair * 2, pair * 2 + 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            new(pair * 2 + 1, pair * 2 + 2, CilOperation.Pop, new CilOperand.None()),
+        });
+        var fixture = new Fixture(instructions:
+        [
+            .. made,
+            new(20, 21, CilOperation.LoadArgument, new CilOperand.Index(0)) { OriginalOffset = 0 },
+            new(21, 22, CilOperation.Return, new CilOperand.None()) { OriginalOffset = 1 },
+        ]);
+
+        Assert.Equal(2, fixture.Resolver().Resolve(fixture.Request())?.ILBytes);
+    }
+
+    // The decoder numbers by IL offset, and an instruction it expanded into several (a call a feature switch decides,
+    // into pops of its arguments and a constant) spans the whole IL instruction: one byte and five here.
+    [Fact]
+    public void ADecodedBodyMeasuresAnExpandedInstructionWhole()
+    {
+        var fixture = new Fixture(instructions:
+        [
+            new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            new(1, 2, CilOperation.Pop, new CilOperand.None()),
+            new(2, 6, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)) { OriginalOffset = 1 },
+            new(6, 7, CilOperation.Pop, new CilOperand.None()),
+            new(7, 8, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            new(8, 9, CilOperation.Return, new CilOperand.None()),
+        ]);
+
+        Assert.Equal(9, fixture.Resolver().Resolve(fixture.Request())?.ILBytes);
     }
 
     [Theory]
@@ -1920,7 +2049,7 @@ public sealed class ManagedInliningResolverTests
         public ImmutableDictionary<int, ImmutableArray<CliValueKind>>? EntryStacks { get; init; }
 
         public IJoinedLocalAddressesFactory JoinedAddresses { get; init; } = NoAddresses;
-        public ImmutableDictionary<int, ImmutableArray<CliValueKind>> Validate(
+        public StackDictionary Validate(
             CilMethodBody body)
         {
             BodyValidationCalls++;
@@ -2130,7 +2259,7 @@ public sealed class ManagedInliningResolverTests
     private sealed class UnusedManagedInliningBodyValidator :
         IManagedInliningBodyValidator
     {
-        public ImmutableDictionary<int, ImmutableArray<CliValueKind>> Validate(
+        public StackDictionary Validate(
             CilMethodBody body) => throw new InvalidOperationException();
     }
 
