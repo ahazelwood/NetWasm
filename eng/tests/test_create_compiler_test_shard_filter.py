@@ -338,6 +338,81 @@ class CompilerTestShardFilterTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unsupported schema"):
                 SHARDS.load_case_timing_weights(path)
 
+    # A narrower corpus profile than the history's discovers fewer cells of a theory, so the method weighs only the
+    # cases it runs: the recorded ones at their own duration, the rest at the method's recorded average.
+    def test_discovered_cases_weigh_a_method_by_their_own_history(self):
+        theory = "NetWasm.Compiler.Tests.CorpusTests.Run"
+        fact = "NetWasm.Compiler.Tests.FactTests.Run"
+        unseen = "NetWasm.Compiler.Tests.UnseenTests.Run"
+        counts = SHARDS.Counter({theory: 3, fact: 1, unseen: 2})
+        test_cases = {
+            theory: [f"{theory}(profile: fast, cell: {index})" for index in range(3)],
+            fact: [fact],
+            unseen: [f"{unseen}(value: {index})" for index in range(2)],
+        }
+
+        def history(cases: object) -> dict[str, object]:
+            return {
+                "schemaVersion": 3,
+                "methods": {
+                    theory: {"cases": 4, "durationSeconds": 40.0},
+                    fact: {"cases": 1, "durationSeconds": 7.0},
+                    unseen: {"cases": 2, "durationSeconds": 6.0},
+                },
+                "cases": cases,
+            }
+
+        def weights(value: dict[str, object], cases: dict[str, list[str]] | None) -> dict[str, float]:
+            with tempfile.TemporaryDirectory() as temporary:
+                path = Path(temporary, "timings.json")
+                path.write_text(json.dumps(value), encoding="utf-8")
+                loaded, fallback = SHARDS.load_timing_weights(path, counts, cases)
+            self.assertEqual(0, fallback)
+            return loaded
+
+        recorded = {
+            test_cases[theory][0]: 3.0,
+            test_cases[theory][1]: 5.0,
+            # A cell the narrower profile does not discover adds nothing.
+            f"{theory}(profile: full, cell: 9)": 100.0,
+        }
+        # Two recorded cells and one at the method's 10s average.
+        self.assertEqual(
+            {theory: 18.0, fact: 7.0, unseen: 6.0},
+            weights(history(recorded), test_cases),
+        )
+        # Without the discovered cases, or without a case map to read, each method weighs its whole history.
+        self.assertEqual({theory: 40.0, fact: 7.0, unseen: 6.0}, weights(history(recorded), None))
+        self.assertEqual({theory: 40.0, fact: 7.0, unseen: 6.0}, weights(history([]), test_cases))
+        # A case duration that is not a positive finite number counts as unrecorded.
+        for invalid in (True, 0, -1.0, "3", None, float("inf"), float("nan")):
+            with self.subTest(invalid=invalid):
+                cases = dict(recorded)
+                cases[test_cases[theory][1]] = invalid
+                self.assertEqual(
+                    {theory: 23.0, fact: 7.0, unseen: 6.0},
+                    weights(history(cases), test_cases),
+                )
+        # No discovered case recorded keeps the method's recorded total.
+        self.assertEqual(
+            {theory: 40.0, fact: 7.0, unseen: 6.0},
+            weights(history({test_cases[theory][0]: 0}), test_cases),
+        )
+
+    # A local shard runs its tests one at a time, so its plan gives each shard one lane: the load evens out, where
+    # four lanes would let one shard take a whole extra test while it still waits on its longest class.
+    def test_one_lane_balances_the_load_instead_of_the_longest_class(self):
+        items = [
+            SHARDS.ShardItem(f"NetWasm.Compiler.Tests.{name}Tests.Run", None, 1, weight)
+            for name, weight in (("A", 4.0), ("B", 3.0), ("C", 3.0), ("D", 2.0))
+        ]
+
+        def loads(shards: list[list[object]]) -> list[float]:
+            return sorted(sum(item.weight for item in shard) for shard in shards)
+
+        self.assertEqual([6.0, 6.0], loads(SHARDS.create_execution_shards(items, 2, parallel_lanes=1)))
+        self.assertEqual([4.0, 8.0], loads(SHARDS.create_execution_shards(items, 2)))
+
     def test_parses_tests_under_another_namespace(self):
         listing = [
             "    NetWasm.Runtime.Pack.Tests.MsBuild.PackTests.Packs",
