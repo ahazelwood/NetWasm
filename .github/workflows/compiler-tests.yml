@@ -247,6 +247,23 @@ jobs:
             ${{ steps.csharp15.outputs.sdk10 }}
             ${{ steps.csharp15.outputs.sdk }}
 
+      - name: Install pinned wasm-tools
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/wasm-tools-1.256.0-x86_64-linux.tar.gz"
+          curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors \
+            --output "$archive" \
+            https://github.com/bytecodealliance/wasm-tools/releases/download/v1.256.0/wasm-tools-1.256.0-x86_64-linux.tar.gz
+          printf '%s  %s\n' \
+            '0b488be25c9e8a74dfa09f7eac614a927ea197f389d8fa5a21ffb1c15deb469d' \
+            "$archive" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/wasm-tools"
+          tar --extract --gzip --file "$archive" \
+            --directory "$RUNNER_TEMP/wasm-tools" \
+            --strip-components=1
+          echo "$RUNNER_TEMP/wasm-tools" >> "$GITHUB_PATH"
+
       - name: Download compiler test binaries
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
