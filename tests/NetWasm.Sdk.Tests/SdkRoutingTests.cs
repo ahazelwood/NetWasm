@@ -751,7 +751,7 @@ public sealed class SdkRoutingTests
         _ = await errorTask;
 
         Assert.Equal(0, process.ExitCode);
-        Assert.Equal("/tmp/netwasm-sdk-external/Release/net10.0/NetWasm.Sdk.Pack.dll", output);
+        Assert.Equal(Path.Combine("/tmp/netwasm-sdk-external", "Release", "net10.0", "NetWasm.Sdk.Pack.dll"), output);
     }
 
     [Fact]
@@ -764,7 +764,7 @@ public sealed class SdkRoutingTests
         Assert.Equal("NetWasm,Version=v0.1", project.Property("TargetFrameworkMoniker"));
         Assert.Equal("NetWasm,Version=v0.1", project.Property("NuGetTargetMoniker"));
         Assert.Equal("true", project.Property("NetWasmSdkCustomProfileEnabled"));
-        Assert.EndsWith("Sdk/NuGetBuildTasksPackTargets.targets", project.Property("NuGetBuildTasksPackTargets"), StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith("Sdk/NuGetBuildTasksPackTargets.targets", project.Property("NuGetBuildTasksPackTargets").Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("GenerateNuspec", project.Property("PackDependsOn"));
         Assert.Equal("true", project.Property("NetWasmSdkCustomGenerateNuspecOverride"));
         Assert.Equal("true", project.Property("IsPackable"));
@@ -787,7 +787,7 @@ public sealed class SdkRoutingTests
         Assert.Contains("NetWasm,Version=v0.1", profile[0]);
         Assert.Equal("true", project.Property("NetWasmSdkCustomProfileEnabled"));
         Assert.Equal(["custom"], project.Items("NetWasmSdkPackRoute"));
-        Assert.EndsWith("Sdk/NuGetBuildTasksPackTargets.targets", project.Property("NuGetBuildTasksPackTargets"), StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith("Sdk/NuGetBuildTasksPackTargets.targets", project.Property("NuGetBuildTasksPackTargets").Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("GenerateNuspec", project.Property("PackDependsOn"));
         Assert.Equal("true", project.Property("NetWasmSdkCustomGenerateNuspecOverride"));
         Assert.Equal("true", project.Property("IsPackable"));
@@ -1416,6 +1416,11 @@ public sealed class SdkRoutingTests
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedConstantCallFolding"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedSwitchBitTests"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedKnownArgumentSpecialization"));
+        Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedDeadLoopDeletion"));
+        Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedTailRecursionElimination"));
+        Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedDeadValueElimination"));
+        Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedStaticPreinitialization"));
+        Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedConstantMathFolding"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedDevirtualization"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedAllocationElimination"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedLoopRotation"));
@@ -1461,6 +1466,11 @@ public sealed class SdkRoutingTests
     [InlineData("NetWasmManagedConstantCallFolding")]
     [InlineData("NetWasmManagedSwitchBitTests")]
     [InlineData("NetWasmManagedKnownArgumentSpecialization")]
+    [InlineData("NetWasmManagedDeadLoopDeletion")]
+    [InlineData("NetWasmManagedTailRecursionElimination")]
+    [InlineData("NetWasmManagedDeadValueElimination")]
+    [InlineData("NetWasmManagedStaticPreinitialization")]
+    [InlineData("NetWasmManagedConstantMathFolding")]
     [InlineData("NetWasmManagedDevirtualization")]
     [InlineData("NetWasmManagedAllocationElimination")]
     [InlineData("NetWasmManagedLoopRotation")]
@@ -1529,6 +1539,11 @@ public sealed class SdkRoutingTests
                      "$(NetWasmManagedConstantCallFolding)",
                      "$(NetWasmManagedSwitchBitTests)",
                      "$(NetWasmManagedKnownArgumentSpecialization)",
+                     "$(NetWasmManagedDeadLoopDeletion)",
+                     "$(NetWasmManagedTailRecursionElimination)",
+                     "$(NetWasmManagedDeadValueElimination)",
+                     "$(NetWasmManagedStaticPreinitialization)",
+                     "$(NetWasmManagedConstantMathFolding)",
                      "$(NetWasmManagedDevirtualization)",
                      "$(NetWasmManagedAllocationElimination)",
                      "$(NetWasmManagedLoopRotation)",
@@ -1578,6 +1593,11 @@ public sealed class SdkRoutingTests
         Assert.Equal("$(NetWasmManagedConstantCallFolding)", (string?)compilation.Attribute("ManagedConstantCallFolding"));
         Assert.Equal("$(NetWasmManagedSwitchBitTests)", (string?)compilation.Attribute("ManagedSwitchBitTests"));
         Assert.Equal("$(NetWasmManagedKnownArgumentSpecialization)", (string?)compilation.Attribute("ManagedKnownArgumentSpecialization"));
+        Assert.Equal("$(NetWasmManagedDeadLoopDeletion)", (string?)compilation.Attribute("ManagedDeadLoopDeletion"));
+        Assert.Equal("$(NetWasmManagedTailRecursionElimination)", (string?)compilation.Attribute("ManagedTailRecursionElimination"));
+        Assert.Equal("$(NetWasmManagedDeadValueElimination)", (string?)compilation.Attribute("ManagedDeadValueElimination"));
+        Assert.Equal("$(NetWasmManagedStaticPreinitialization)", (string?)compilation.Attribute("ManagedStaticPreinitialization"));
+        Assert.Equal("$(NetWasmManagedConstantMathFolding)", (string?)compilation.Attribute("ManagedConstantMathFolding"));
         Assert.Equal("$(NetWasmManagedDevirtualization)", (string?)compilation.Attribute("ManagedDevirtualization"));
         Assert.Equal("$(NetWasmManagedAllocationElimination)", (string?)compilation.Attribute("ManagedAllocationElimination"));
         Assert.Equal("$(NetWasmManagedLoopRotation)", (string?)compilation.Attribute("ManagedLoopRotation"));
@@ -2093,6 +2113,11 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedConstantCallFolding=$(NetWasmManagedConstantCallFolding)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedSwitchBitTests=$(NetWasmManagedSwitchBitTests)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedKnownArgumentSpecialization=$(NetWasmManagedKnownArgumentSpecialization)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedDeadLoopDeletion=$(NetWasmManagedDeadLoopDeletion)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedTailRecursionElimination=$(NetWasmManagedTailRecursionElimination)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedDeadValueElimination=$(NetWasmManagedDeadValueElimination)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedStaticPreinitialization=$(NetWasmManagedStaticPreinitialization)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedConstantMathFolding=$(NetWasmManagedConstantMathFolding)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedDevirtualization=$(NetWasmManagedDevirtualization)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedAllocationElimination=$(NetWasmManagedAllocationElimination)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedLoopRotation=$(NetWasmManagedLoopRotation)" />

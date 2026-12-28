@@ -36,7 +36,7 @@ jobs:
     uses: ./.github/workflows/compiler-tests.yml
     with:
       ref: ${{ inputs.ref }}
-      shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]'
+      shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48]'
       timings: eng/compiler-test-full-durations.json
       timeout-minutes: 120
       artifact-prefix: full-suite-timings
@@ -77,8 +77,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
-  # What this run tested, written only when every job above passed, so a release of the same source (or one whose
-  # git diff from it changes documentation only) reuses this run: release.yml's qualified job.
+  # What this run tested, written only when every job above passed, so a release of the same source (or one whose git diff
+  # from it changes nothing this run tests) reuses this run: eng/ci-qualification.py find-run, in release.yml.
   qualification:
     name: Run receipt
     needs: [full-suite, coverage]

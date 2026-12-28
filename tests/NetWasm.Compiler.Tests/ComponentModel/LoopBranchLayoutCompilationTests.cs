@@ -161,8 +161,7 @@ public sealed class LoopBranchLayoutCompilationTests
         var counts = new List<WasmLoopBranchLayoutCounts>();
         using var services = Services(counts);
         var toolchainWit = Path.Combine(assets.Root, "src", "NetWasm.Toolchain", "wit");
-        var world = services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit)
-            .SelectWorld("netwasm:command/command@1.0.0");
+        var world = services.GetRequiredService<IWitWorldSelector>().SelectWorld(services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit), "netwasm:command/command@1.0.0");
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit, services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
             ComponentTarget.Wasm32Wasi02, runtime,
@@ -266,7 +265,7 @@ public sealed class LoopBranchLayoutCompilationTests
     {
         var layout = Path.Combine(assets.Directory, "runtime-layout.json");
         RuntimeLayoutFiles.Write(layout, compiled);
-        var built = await RunTool(NetWasm.Compiler.Tests.Correctness.BashLocator.Resolve(), Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
+        var built = await RunTool(TestBash.Executable, Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime, "--target", "wasm32", "--configuration", "release");
         Assert.True(built.ExitCode == 0, built.Output);
     }

@@ -138,10 +138,12 @@ def load_timing_weights(
         if duration > 0:
             known[method_name] = (float(duration), cases)
 
-    if not known:
-        raise ValueError("Compiler-test timing history matches no discovered test methods.")
-    seconds_per_case = sum(item[0] for item in known.values()) / sum(
-        item[1] for item in known.values()
+    # A selection of classes new to the repository has no history yet
+    # (docs/review-standards.md): every case then weighs the same.
+    seconds_per_case = (
+        sum(item[0] for item in known.values()) / sum(item[1] for item in known.values())
+        if known
+        else 1.0
     )
     if test_cases is not None:
         recorded = value.get("cases")
@@ -228,6 +230,8 @@ def create_execution_items(
         display_names = test_cases[method_name]
         method_weight = method_weights[method_name]
         arguments = [case_filter_arguments(method_name, name) for name in display_names]
+        # VSTest matches a DisplayName filter without regard to case, so a case selected alone would also run
+        # the one whose arguments differ from it only in case: such a theory stays whole.
         # A theory the history leaves out may take far longer than the average
         # its weight assumes, so its cases are placed one by one.
         unrecorded = case_weights is not None and not any(
@@ -235,7 +239,7 @@ def create_execution_items(
         )
         can_split = (
             len(display_names) > 1
-            and len(display_names) == len(set(display_names))
+            and len(display_names) == len({name.casefold() for name in display_names})
             and (method_weight > split_threshold_seconds or unrecorded)
             and all(value is not None for value in arguments)
         )

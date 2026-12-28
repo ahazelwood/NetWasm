@@ -8,12 +8,236 @@ using System.Text.Json;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
 
 public sealed class ComponentCompilationTests
 {
+    [Fact]
+    public void EntryAssemblyAsyncLiftTakesPrecedenceOverLibraryBindings()
+    {
+        using var assets = TestAssets.Create();
+
+        var path = Path.Combine(assets.Directory, "plugin.wit");
+
+        File.WriteAllText(path, """
+            package example:plugin;
+
+            world plugin {
+                export on-load: async func();
+            }
+            """);
+
+        const string source = """
+            public static class Hooks
+            {
+                [System.Runtime.InteropServices.WebAssembly.ComponentExport("[async-lift]on-load")]
+                private static int OnLoad() => 0;
+            }
+            """;
+
+        var library = assets.CompileSource(
+            "PluginLibrary",
+            source +
+            """
+
+            public static class Callbacks
+            {
+                [System.Runtime.InteropServices.WebAssembly.ComponentExport("[callback][async-lift]on-load")]
+                private static int OnLoad(
+                    int code,
+                    int waitable,
+                    int payload) => 0;
+            }
+            """);
+
+        var assembly = assets.CompileSource(
+            "PluginApp",
+            source,
+            library);
+
+        var result = NetWasmCompiler.Compile(
+            new CompilerOptions(
+                assembly,
+                [assets.CoreLib, library],
+                "",
+                "",
+                [],
+                WitPath: path,
+                EntryPointKind: CompilerEntryPointKind.Library));
+
+        var lift = Assert.Single(result.Program.Exports);
+
+        Assert.Equal("[async-lift]on-load", lift.Name);
+        Assert.Equal("PluginApp", lift.Method.Assembly.Name);
+    }
+
+    [Fact]
+    public void DuplicateReferencedAsyncInterfaceExportsNameBothLibraries()
+    {
+        using var assets = TestAssets.Create();
+
+        var path = Path.Combine(assets.Directory, "plugin.wit");
+
+        File.WriteAllText(path, """
+            package example:plugin;
+
+            world plugin {
+                export hooks: interface {
+                    on-load: async func();
+                }
+            }
+            """);
+
+        const string source = """
+            public static class Hooks
+            {
+                [System.Runtime.InteropServices.WebAssembly.ComponentExport("[async-lift]hooks#on-load")]
+                private static int OnLoad() => 0;
+            }
+            """;
+
+        var first = assets.CompileSource("FirstPlugin", source);
+        var second = assets.CompileSource("SecondPlugin", source);
+
+        var assembly = assets.CompileSource(
+            "PluginApp",
+            """
+            public static class EntryPoint
+            {
+                public static int Run(int value) => value;
+            }
+            """,
+            first,
+            second);
+
+        var error = Assert.Throws<CompilerException>(() =>
+            NetWasmCompiler.Compile(new CompilerOptions(
+                assembly,
+                [assets.CoreLib, first, second],
+                "EntryPoint",
+                "Run",
+                [],
+                WitPath: path)));
+
+        Assert.Equal(
+            DiagnosticCode.ComponentContract,
+            error.Diagnostic.Code);
+
+        Assert.Contains(
+            "[async-lift]hooks#on-load",
+            error.Message,
+            StringComparison.Ordinal);
+
+        Assert.Contains(
+            "FirstPlugin",
+            error.Message,
+            StringComparison.Ordinal);
+
+        Assert.Contains(
+            "SecondPlugin",
+            error.Message,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReferencedAsyncExportsFollowTheSelectedWorld()
+    {
+        using var assets = TestAssets.Create();
+
+        var path = Path.Combine(assets.Directory, "plugin.wit");
+
+        File.WriteAllText(path, """
+            package example:plugin;
+
+            world plugin {
+                export on-load: async func(value: s32) -> s32;
+            }
+
+            world other {
+                export unused: async func();
+            }
+            """);
+
+        using var services = CreateComponentModelServices();
+
+        var document = services
+            .GetRequiredService<IWitDocumentReader>()
+            .Read(path, "plugin");
+
+        var world = new WitWorldSelector(
+            new WitWorldSpecifierFormatter())
+            .SelectWorld(document, "plugin");
+
+        var bindings = WitBindingCompositionRoot
+            .Create()
+            .Generate(document, world);
+
+        var library = assets.CompileSource(
+            "PluginLibrary",
+            bindings +
+            """
+
+            public static partial class PluginExports
+            {
+                public static partial System.Threading.Tasks.Task<int> OnLoad(int value) =>
+                    System.Threading.Tasks.Task.FromResult(value);
+
+                [System.Runtime.InteropServices.WebAssembly.ComponentExport("[async-lift]unused")]
+                private static int Unused() => 0;
+            }
+            """);
+
+        var assembly = assets.CompileSource(
+            "PluginApp",
+            """
+            public static class EntryPoint
+            {
+                public static int Run(int value) => value;
+            }
+            """,
+            library);
+
+        var options = new CompilerOptions(
+            assembly,
+            [assets.CoreLib, library],
+            "EntryPoint",
+            "Run",
+            []);
+
+        Assert.Empty(NetWasmCompiler.Compile(options).Program.Exports);
+
+        var result = NetWasmCompiler.Compile(options with
+        {
+            WitPath = path,
+            WitWorld = "plugin"
+        });
+
+        Assert.Equal(
+            [
+                "[async-lift]on-load",
+                "[callback][async-lift]on-load"
+            ],
+            result.Program.Exports
+                .Select(export => export.Name)
+                .Order(StringComparer.Ordinal));
+
+        Assert.All(
+            result.Program.Exports,
+            export => Assert.Equal(
+                "PluginLibrary",
+                export.Method.Assembly.Name));
+
+        var exports = WasmModuleInspection.ReadExportNames(
+            result.ApplicationModule);
+
+        Assert.Contains("[async-lift]on-load", exports);
+        Assert.Contains("[callback][async-lift]on-load", exports);
+        Assert.DoesNotContain("[async-lift]unused", exports);
+    }
+
     [Theory]
     [InlineData(WasmTarget.Wasm32, "cm32p2")]
     [InlineData(WasmTarget.Wasm64, "cm64p2")]
@@ -105,7 +329,7 @@ public sealed class ComponentCompilationTests
             "string-component.wit");
         using var services = CreateComponentModelServices();
         var document = services.GetRequiredService<IWitDocumentReader>().Read(witPath);
-        var bindings = WitBindingCompositionRoot.Create().Generate(document, document.SelectWorld(null));
+        var bindings = WitBindingCompositionRoot.Create().Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, null));
         var library = assets.CompileSource(
             "StringComponentLibrary",
             bindings +
@@ -194,7 +418,7 @@ public sealed class ComponentCompilationTests
         var documentReader = services.GetRequiredService<IWitDocumentReader>();
         var bindingGenerator = WitBindingCompositionRoot.Create();
         var document = documentReader.Read(witPath);
-        var bindings = bindingGenerator.Generate(document, document.SelectWorld(null));
+        var bindings = bindingGenerator.Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, null));
         var assembly = assets.CompileSource(
             "StringComponentFixture",
             bindings +
@@ -236,7 +460,7 @@ public sealed class ComponentCompilationTests
         var witPath = Path.Combine(assets.Root, "tests", "NetWasm.Compiler.Tests", "Fixtures", "world-types.wit");
         using var services = CreateComponentModelServices();
         var document = services.GetRequiredService<IWitDocumentReader>().Read(witPath);
-        var bindings = WitBindingCompositionRoot.Create().Generate(document, document.SelectWorld(null));
+        var bindings = WitBindingCompositionRoot.Create().Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, null));
         Assert.Contains("public enum MyEnum", bindings, StringComparison.Ordinal);
 
         var assembly = assets.CompileSource(
@@ -286,7 +510,7 @@ public sealed class ComponentCompilationTests
         var witPath = Path.Combine(assets.Root, "tests", "NetWasm.Compiler.Tests", "Fixtures", "world-resources.wit");
         using var services = CreateComponentModelServices();
         var document = services.GetRequiredService<IWitDocumentReader>().Read(witPath);
-        var bindings = WitBindingCompositionRoot.Create().Generate(document, document.SelectWorld(null));
+        var bindings = WitBindingCompositionRoot.Create().Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, null));
         Assert.Contains("[WitResource(\"counter\")]", bindings, StringComparison.Ordinal);
 
         var assembly = assets.CompileSource(
@@ -341,7 +565,7 @@ public sealed class ComponentCompilationTests
         var witPath = Path.Combine(assets.Root, "tests", "NetWasm.Compiler.Tests", "Fixtures", "world-keys.wit");
         using var services = CreateComponentModelServices();
         var document = services.GetRequiredService<IWitDocumentReader>().Read(witPath);
-        var bindings = WitBindingCompositionRoot.Create().Generate(document, document.SelectWorld(null));
+        var bindings = WitBindingCompositionRoot.Create().Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, null));
         foreach (var attribute in (string[])
                  [
                      "[WitImport(\"api\", \"some-func\")]", "[WitImport(\"my:ns/host\", \"hello\")]",
@@ -473,7 +697,7 @@ public sealed class ComponentCompilationTests
         var bindingGenerator = WitBindingCompositionRoot.Create();
         var wasmTools = services.GetRequiredService<IWasmTools>();
         var document = documentReader.Read(witPath);
-        var bindings = bindingGenerator.Generate(document, document.SelectWorld(null))
+        var bindings = bindingGenerator.Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, null))
             .ReplaceLineEndings("\r\n");
 
         var assembly = assets.CompileSource(
@@ -559,7 +783,7 @@ public sealed class ComponentCompilationTests
         var runtimePath = Path.Combine(assets.Directory, "runtime.wasm");
         File.WriteAllBytes(coreModulePath, result.ApplicationModule);
         RuntimeLayoutFiles.Write(layoutPath, result);
-        var start = new ProcessStartInfo(NetWasm.Compiler.Tests.Correctness.BashLocator.Resolve())
+        var start = new ProcessStartInfo(TestBash.Executable)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -626,7 +850,7 @@ public sealed class ComponentCompilationTests
         var runtimePath = Path.Combine(assets.Directory, "runtime.wasm");
         File.WriteAllBytes(coreModulePath, result.ApplicationModule);
         RuntimeLayoutFiles.Write(layoutPath, result);
-        var start = new ProcessStartInfo(NetWasm.Compiler.Tests.Correctness.BashLocator.Resolve())
+        var start = new ProcessStartInfo(TestBash.Executable)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -758,7 +982,7 @@ public sealed class ComponentCompilationTests
 
     private static async Task BuildRuntimeAsync(TestAssets assets, string layoutPath, string runtimePath)
     {
-        var start = new ProcessStartInfo(NetWasm.Compiler.Tests.Correctness.BashLocator.Resolve())
+        var start = new ProcessStartInfo(TestBash.Executable)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,

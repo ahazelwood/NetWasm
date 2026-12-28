@@ -329,7 +329,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         var document = services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit);
         var bindings = NetWasm.Wit.Bindings.WitBindingCompositionRoot.Create()
-            .Generate(document, document.SelectWorld("wasi:cli/imports@0.3.2"));
+            .Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, "wasi:cli/imports@0.3.2"));
         var assembly = CompileExecutable(assets, true, StreamProgram, bindings);
         var entry = ReadEntryPoint(assembly);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
@@ -344,11 +344,11 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var component = Path.Combine(assets.Directory, "streams.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
-        await RunComponentTool(NetWasm.Compiler.Tests.Correctness.BashLocator.Resolve(), assets.Root,
+        await RunComponentTool(TestBash.Executable, assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");
-        var world = document.SelectWorld("netwasm:command/command@1.0.0");
+        var world = new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, "netwasm:command/command@1.0.0");
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit,
             services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
@@ -481,15 +481,14 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var component = Path.Combine(assets.Directory, "input.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
-        await RunComponentTool(NetWasm.Compiler.Tests.Correctness.BashLocator.Resolve(), assets.Root,
+        await RunComponentTool(TestBash.Executable, assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");
         var toolchainWit = Path.Combine(assets.Root, "src", "NetWasm.Toolchain", "wit");
         using var services = new ServiceCollection().AddNetWasmCompiler()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-        var world = services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit)
-            .SelectWorld("netwasm:command/command@1.0.0");
+        var world = services.GetRequiredService<IWitWorldSelector>().SelectWorld(services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit), "netwasm:command/command@1.0.0");
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit,
             services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
@@ -2944,7 +2943,8 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         string assembly,
         ManagedExecutableCompletionShape completion,
         ManagedExecutableReturnShape returnShape = ManagedExecutableReturnShape.ExitCode,
-        FinalWasmOptimization optimization = FinalWasmOptimization.None)
+        FinalWasmOptimization optimization = FinalWasmOptimization.None,
+        FinalWasmOptimization compilerOptimization = FinalWasmOptimization.Oz)
     {
         var entry = ReadEntryPoint(assembly);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
@@ -2952,22 +2952,22 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld: "netwasm:platform/platform@1.0.0",
             EntryMethodToken: entry.Token,
-            EntryPointKind: CompilerEntryPointKind.ManagedExecutable));
+            EntryPointKind: CompilerEntryPointKind.ManagedExecutable,
+            Optimization: compilerOptimization));
         var application = Path.Combine(assets.Directory, "application.wasm");
         var runtime = Path.Combine(assets.Directory, "runtime.wasm");
         var layout = Path.Combine(assets.Directory, "runtime-layout.json");
         var component = Path.Combine(assets.Directory, "files.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
-        await RunComponentTool(NetWasm.Compiler.Tests.Correctness.BashLocator.Resolve(), assets.Root,
+        await RunComponentTool(TestBash.Executable, assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");
         var toolchainWit = Path.Combine(assets.Root, "src", "NetWasm.Toolchain", "wit");
         using var services = new ServiceCollection().AddNetWasmCompiler()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-        var world = services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit)
-            .SelectWorld("netwasm:command/command@1.0.0");
+        var world = services.GetRequiredService<IWitWorldSelector>().SelectWorld(services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit), "netwasm:command/command@1.0.0");
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit,
             services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
@@ -3085,7 +3085,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var component = Path.Combine(assets.Directory, "managed.component.wasm");
         File.WriteAllBytes(application, compilation.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compilation);
-        await RunComponentTool(NetWasm.Compiler.Tests.Correctness.BashLocator.Resolve(), assets.Root,
+        await RunComponentTool(TestBash.Executable, assets.Root,
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");
@@ -3097,8 +3097,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         File.Copy(Path.Combine(toolchain, "diagnostic-wit", "world.wit"), Path.Combine(wit, "world.wit"));
         using var services = new ServiceCollection().AddNetWasmCompiler()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-        var world = services.GetRequiredService<IWitDocumentReader>().Read(wit)
-            .SelectWorld("netwasm:component/diagnostic-command@1.0.0");
+        var world = services.GetRequiredService<IWitWorldSelector>().SelectWorld(services.GetRequiredService<IWitDocumentReader>().Read(wit), "netwasm:component/diagnostic-command@1.0.0");
         var worldSpecifier = services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world);
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, wit, worldSpecifier, component,
