@@ -477,8 +477,6 @@ jobs:
             rid: linux-x64
           - runner: ubuntu-24.04-arm
             rid: linux-arm64
-          - runner: macos-15
-            rid: osx-arm64
           - runner: windows-2025
             rid: win-x64
           - runner: windows-11-vs2026-arm
@@ -571,6 +569,7 @@ jobs:
 
           manifest = json.loads(Path('eng/release-manifest.json').read_text())
           manifest['releaseVersion'] = os.environ['CANDIDATE_VERSION']
+          manifest['packages'].remove('NetWasm.HostTools.osx-arm64')
           manifest['sourceCommit'] = subprocess.check_output(
               ['git', 'rev-parse', 'HEAD'], text=True).strip()
           manifest['releaseTag'] = 'ci-' + os.environ['GITHUB_RUN_ID'] + '-' + os.environ['GITHUB_RUN_ATTEMPT']
@@ -640,7 +639,7 @@ jobs:
       fail-fast: false
       matrix:
         sdk-major: [10, 11]
-        host: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64]
+        host: [linux-x64, linux-arm64, windows-x64, windows-arm64]
         include:
           - host: linux-x64
             runner: ubuntu-24.04
@@ -649,10 +648,6 @@ jobs:
           - host: linux-arm64
             runner: ubuntu-24.04-arm
             rid: linux-arm64
-            architecture: arm64
-          - host: macos-arm64
-            runner: macos-15
-            rid: osx-arm64
             architecture: arm64
           - host: windows-x64
             runner: windows-2025
@@ -819,16 +814,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [linux-x64, macos-arm64, windows-x64]
+        host: [linux-x64, windows-x64]
         part: [packages, processes, classes]
         include:
           - host: linux-x64
             runner: ubuntu-24.04
             rid: linux-x64
-          # It has 7 GB of memory, the least that a loaded compiler starts with.
-          - host: macos-arm64
-            runner: macos-15
-            rid: osx-arm64
           - host: windows-x64
             runner: windows-2025
             rid: win-x64
@@ -1109,7 +1100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64]
+        host: [linux-x64, linux-arm64, windows-x64, windows-arm64]
         group: [behavior-debug, behavior-release]
         include:
           - &browser-linux-x64
@@ -1120,10 +1111,6 @@ jobs:
             host: linux-arm64
             runner: ubuntu-24.04-arm
             rid: linux-arm64
-          - &browser-macos-arm64
-            host: macos-arm64
-            runner: macos-15
-            rid: osx-arm64
           - &browser-windows-x64
             host: windows-x64
             runner: windows-2025
@@ -1217,13 +1204,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64]
+        host: [linux-x64, linux-arm64, windows-x64, windows-arm64]
         group: [applications, page, code-splitting, code-splitting-collectors]
         # A collector's code is the same Wasm on every host: one host runs the split fixture under each of them.
         exclude:
           - host: linux-arm64
-            group: code-splitting-collectors
-          - host: macos-arm64
             group: code-splitting-collectors
           - host: windows-x64
             group: code-splitting-collectors
@@ -1232,7 +1217,6 @@ jobs:
         include:
           - *browser-linux-x64
           - *browser-linux-arm64
-          - *browser-macos-arm64
           - *browser-windows-x64
           - *browser-windows-arm64
           - group: applications
