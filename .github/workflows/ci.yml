@@ -7,7 +7,7 @@ on:
     # is opened. A release/** branch, cut from an earlier release tag and merged
     # into main, runs CI on its tip, which qualifies the tag at that tip
     # (eng/verify-release-ci.py).
-    branches: [main, 'validate/**', 'release/**']
+    branches: [main, 'validate/**', 'release/**', 'ci-speed-measure/**']
   pull_request:
 
 permissions:
