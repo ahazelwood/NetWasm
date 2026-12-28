@@ -22,6 +22,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import threading
+import time
 from xml.sax.saxutils import escape
 
 FIXTURES = Path(__file__).resolve().parent
@@ -121,8 +122,10 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
         keep(index, row)
 
         def run(name, command, cell=cell, row=row, kind=kind, profile=profile):
+            started = time.monotonic()
             with (cell / (name + '.stdout')).open('x') as out, (cell / (name + '.stderr')).open('x') as err:
                 code = subprocess.run(command, cwd=cell, env=env, stdout=out, stderr=err).returncode
+            print(f'cell-time {cell.name} {name} {time.monotonic() - started:.1f}', flush=True)
             row['stages'][name] = code
             keep(index, row)
             if code != 0:
