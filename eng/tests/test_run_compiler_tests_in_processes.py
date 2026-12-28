@@ -221,9 +221,6 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
             ("not an object", "[]", "unsupported schema"),
             ("old schema", json.dumps({"schemaVersion": 2, "methods": {}, "cases": {}}), "unsupported schema"),
             ("no methods", json.dumps({"schemaVersion": 3, "cases": {}}), "no method map"),
-            ("unrelated", json.dumps({"schemaVersion": 3, "methods": {
-                "NetWasm.Compiler.Tests.RemovedTests.Run": {"cases": 1, "durationSeconds": 1.0},
-            }, "cases": {}}), "matches no discovered test methods"),
             ("invalid method", json.dumps({"schemaVersion": 3, "methods": {
                 "NetWasm.Compiler.Tests.AlphaTests.First": {"cases": 1, "durationSeconds": -1.0},
             }, "cases": {}}), "Invalid timing history"),
@@ -248,6 +245,23 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
                 if content is None:
                     self.assertIn("compiler-test-full-durations.json", completed.stderr)
                 self.assertFalse(list(results.glob("shard-*")))
+
+    # Classes new to the repository have no history yet: every case weighs the same, and the run says so.
+    def test_a_full_history_of_other_methods_weighs_every_case_equally(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = self.create_source(root)
+            dotnet = self.create_fake_dotnet(root)
+            (source / "eng" / "compiler-test-full-durations.json").write_text(json.dumps({
+                "schemaVersion": 3,
+                "methods": {"NetWasm.Compiler.Tests.RemovedTests.Run": {"cases": 1, "durationSeconds": 1.0}},
+                "cases": {},
+            }), encoding="utf-8")
+
+            completed = self.run_script(source, root / "results", dotnet)
+
+            self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+            self.assertIn("(5 methods use discovered-case timing fallback)", completed.stdout)
 
     @staticmethod
     def run_script(source: Path, results: Path, dotnet: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
