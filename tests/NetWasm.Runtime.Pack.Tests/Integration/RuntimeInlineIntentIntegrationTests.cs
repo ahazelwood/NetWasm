@@ -27,29 +27,38 @@ public sealed class RuntimeInlineIntentIntegrationTests
     // The write barrier is linked only into the runtime of a program built for NetWasmGen, which records its
     // stores of references; its intent has nothing to annotate in any other.
     private const string WriteBarrier = "record_reference_write";
-    private static readonly string[] RecordsReferenceWrites = ["reference-write-barrier"];
+
+    // The value frames are linked only into the runtime of a program that uses them.
+    private static readonly string[] ValueFrames =
+        ["value_frame_enter", "value_frame_enter_mapped", "value_frame_leave", "value_frame_leave_mapped"];
+    private static readonly string[] UsesValueFrames = ["value-frames"];
+    private static readonly string[] UsesValueFramesAndRecordsWrites = ["reference-write-barrier", "value-frames"];
 
     // What runs waiting finalizers stays out of the check that every call into a program makes. It is linked by name only
     // into the runtime of a program with finalizers.
     private const string FinalizersRun = "collector_invoke_finalizers";
-    private static readonly string[] UsesFinalizers = ["finalization"];
+    private static readonly string[] UsesValueFramesAndFinalizers = ["finalization", "value-frames"];
 
     [Theory]
-    [InlineData("wasm32", false)]
-    [InlineData("wasm64", false)]
-    [InlineData("wasm32", true)]
-    [InlineData("wasm64", true)]
+    [InlineData("wasm32", false, true)]
+    [InlineData("wasm64", false, true)]
+    [InlineData("wasm32", true, true)]
+    [InlineData("wasm64", true, true)]
+    [InlineData("wasm32", false, false)]
+    [InlineData("wasm64", false, false)]
     [Trait("Category", "RuntimeInlineIntentIntegration")]
-    public void MaterializedRuntimeCarriesOnlyDeclaredAggressiveFunctionHints(string target, bool generations)
+    public void MaterializedRuntimeCarriesOnlyDeclaredAggressiveFunctionHints(
+        string target, bool generations, bool valueFrames)
     {
         using var temporary = new TemporaryDirectory();
         var evidenceRoot = Environment.GetEnvironmentVariable(
             "NETWASM_INLINE_INTENT_EVIDENCE_ROOT") ?? temporary.Path;
-        var cell = Path.Combine(evidenceRoot, generations ? target + "-netwasmgen" : target);
+        var cell = Path.Combine(evidenceRoot,
+            target + (generations ? "-netwasmgen" : "") + (valueFrames ? "" : "-no-value-frames"));
         Assert.False(Directory.Exists(cell));
         Directory.CreateDirectory(cell);
         var outputPath = Path.Combine(cell, "runtime.wasm");
-        var request = CreateRequest(target, outputPath, cell, temporary, generations);
+        var request = CreateRequest(target, outputPath, cell, temporary, generations, valueFrames);
         var manifestPath = request.ManifestPath;
         var manifest = new RuntimePackManifestReader(new RuntimePackManifestParser()).Read(manifestPath);
 
@@ -75,8 +84,10 @@ public sealed class RuntimeInlineIntentIntegrationTests
         Assert.False(evidence.Exports.ContainsKey(FinalizersRun));
         Assert.Empty(evidence.NeverFunctions);
         Assert.Equal(generations, evidence.Exports.ContainsKey(WriteBarrier));
+        Assert.All(ValueFrames, name => Assert.Equal(valueFrames, evidence.Exports.ContainsKey(name)));
         var expectedIndices = ExpectedExports
             .Where(name => generations || name != WriteBarrier)
+            .Where(name => valueFrames || !ValueFrames.Contains(name))
             .Select(name => evidence.Exports[name])
             .Order()
             .ToArray();
@@ -188,6 +199,7 @@ public sealed class RuntimeInlineIntentIntegrationTests
         string cell,
         TemporaryDirectory temporary,
         bool generations = false,
+        bool valueFrames = true,
         bool finalization = false)
     {
         var repository = RepositoryRoot();
@@ -201,12 +213,13 @@ public sealed class RuntimeInlineIntentIntegrationTests
             target,
             applicationStaticDataEnd = 65_537,
             importModules = Array.Empty<string>(),
-            runtimeFeatures = (generations, finalization) switch
+            runtimeFeatures = (generations, valueFrames, finalization) switch
             {
-                (true, false) => RecordsReferenceWrites,
-                (false, true) => UsesFinalizers,
-                (false, false) => [],
-                _ => throw new InvalidOperationException("No test links the write barrier with finalizers."),
+                (true, true, false) => UsesValueFramesAndRecordsWrites,
+                (false, true, false) => UsesValueFrames,
+                (false, true, true) => UsesValueFramesAndFinalizers,
+                (false, false, false) => [],
+                _ => throw new InvalidOperationException("No test links this combination of runtime features."),
             },
             nativeImports = Array.Empty<object>(),
         }));
