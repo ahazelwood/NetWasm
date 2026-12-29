@@ -13,6 +13,11 @@ const notifications = { page: [], worker: [] };
 let page;
 let worker;
 try {
+  // The two hosts are mostly the same code, which is published once: the worker's file imports the page's.
+  const text = async name => (await fetch(new URL(`./browser/${name}`, import.meta.url))).text();
+  const [pageCode, workerCode] = [await text("netwasm.page.mjs"), await text("BrowserHosts.worker.mjs")];
+  check(/from\s*["']\.\/netwasm\.page\.mjs["']/.test(workerCode), "The worker does not import the page's host.");
+  check(workerCode.length * 4 < pageCode.length, `The worker has ${workerCode.length} characters of its own.`);
   page = await open({ onNotification: value => notifications.page.push(value.arguments[0]) });
   worker = await createWorker({ onNotification: value => notifications.worker.push(value.arguments[0]) });
   // The page returns values directly; the worker returns Promises of the same values.

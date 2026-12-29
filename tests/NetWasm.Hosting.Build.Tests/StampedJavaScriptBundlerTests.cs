@@ -61,6 +61,52 @@ public sealed class StampedJavaScriptBundlerTests : IDisposable
         Assert.Equal(2, bundler.Bundles);
     }
 
+    [Theory]
+    [InlineData("nothing", 1)]
+    [InlineData("entry", 2)]
+    [InlineData("output", 2)]
+    [InlineData("alone", 2)]
+    [InlineData("apart", 2)]
+    public void AWorkerIsCurrentTogetherWithItsPage(string change, int bundles)
+    {
+        var bundler = new ListingBundler(Write("module.mjs", "export const a = 1;"));
+        var stamped = new StampedJavaScriptBundler(bundler);
+        var entry = Write("worker-entry.mjs", "import './module.mjs';");
+        var worker = new JavaScriptWorkerBundle(entry, Path.Combine(_root, "out", "worker.mjs"));
+        var request = Request() with { Worker = worker };
+        stamped.Bundle(request);
+
+        switch (change)
+        {
+            case "entry": Write("worker-entry.mjs", "import './module.mjs'; // changed"); break;
+            case "output": File.Delete(worker.OutputPath); break;
+            // The worker's bundle was made without the page since.
+            case "alone": File.WriteAllText(worker.OutputPath + ".stamp", "alone"); break;
+            case "apart": request = request with { Worker = null }; break;
+        }
+        stamped.Bundle(request);
+
+        Assert.Equal(bundles, bundler.Bundles);
+    }
+
+    [Fact]
+    public void AWorkerBundledWithItsPageKeepsNoNotesOfItsOwn()
+    {
+        var bundler = new ListingBundler(Write("module.mjs", "export const a = 1;"));
+        var stamped = new StampedJavaScriptBundler(bundler);
+        var request = Request();
+        var worker = new JavaScriptWorkerBundle(Write("worker-entry.mjs", "import './module.mjs';"), Path.Combine(_root, "out", "worker.mjs"));
+        var alone = request with { EntryPath = worker.EntryPath, OutputPath = worker.OutputPath };
+
+        stamped.Bundle(alone);
+        stamped.Bundle(request with { Worker = worker });
+        Assert.False(File.Exists(worker.OutputPath + ".stamp"));
+        Assert.False(File.Exists(worker.OutputPath + ".inputs.json"));
+        stamped.Bundle(alone);
+
+        Assert.Equal(3, bundler.Bundles);
+    }
+
     [Fact]
     public void RequiresABundlerAndARequest()
     {
@@ -116,6 +162,7 @@ public sealed class StampedJavaScriptBundlerTests : IDisposable
             Bundles++;
             Directory.CreateDirectory(Path.GetDirectoryName(request.OutputPath)!);
             File.WriteAllText(request.OutputPath, "bundle");
+            if (request.Worker is { } worker) File.WriteAllText(worker.OutputPath, "bundle");
             if (List is not null)
             {
                 File.WriteAllText(request.OutputPath + ".inputs.json",

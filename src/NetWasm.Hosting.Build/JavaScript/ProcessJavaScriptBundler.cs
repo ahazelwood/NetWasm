@@ -33,14 +33,18 @@ public sealed class ProcessJavaScriptBundler : IJavaScriptBundler
                 request.Platform,
                 "--minify",
                 request.Minify ? "true" : "false",
+                .. WorkerArguments(request.Worker),
             ],
             "JavaScript bundler"));
-        if (!File.Exists(request.OutputPath))
+        if (!File.Exists(request.OutputPath) || request.Worker is { } worker && !File.Exists(worker.OutputPath))
         {
             throw new InvalidOperationException(
                 "The NetWasm JavaScript bundler produced no output.");
         }
     }
+
+    private static string[] WorkerArguments(JavaScriptWorkerBundle? worker) =>
+        worker is null ? [] : ["--worker", worker.EntryPath, "--worker-output", worker.OutputPath];
 
     private static void Validate(JavaScriptBundleRequest request)
     {
@@ -51,6 +55,12 @@ public sealed class ProcessJavaScriptBundler : IJavaScriptBundler
             throw new ArgumentException(
                 "The JavaScript bundle platform must be browser or node.",
                 nameof(request));
+        }
+        if (request.Worker is not { } worker) return;
+        RequireAbsolute(worker.EntryPath, worker.OutputPath);
+        if (request.Platform != "browser")
+        {
+            throw new ArgumentException("Only a browser page shares its JavaScript bundle with a worker.", nameof(request));
         }
     }
 

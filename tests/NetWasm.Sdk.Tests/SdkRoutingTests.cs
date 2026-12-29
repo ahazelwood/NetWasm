@@ -1300,6 +1300,41 @@ public sealed class SdkRoutingTests
         Assert.Equal(kept, File.Exists(earlier));
     }
 
+    // Each host is bundled once: alone, or the worker with the page when the app has both and takes no edits.
+    [Theory]
+    [InlineData("page", "", "Page")]
+    [InlineData("worker", "", "Worker")]
+    [InlineData("page;worker", "", "Shared")]
+    [InlineData(" Worker ; Page ", "", "Shared")]
+    [InlineData("page;worker", "true", "Page,Worker")]
+    [InlineData("node;custom", "", "")]
+    public void AWorkerSharesTheHostOfItsPage(string hosts, string hotReload, string expected)
+    {
+        var site = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src/NetWasm.Sdk/Sdk/NetWasm.Toolchain.targets"))
+            .Descendants().Single(element => element.Name.LocalName == "Target" && (string?)element.Attribute("Name") == "NetWasmSdkJsModuleSite");
+        var named = hosts.Replace(" ", "", StringComparison.Ordinal).ToLowerInvariant().Split(';');
+        var properties = new Dictionary<string, string>
+        {
+            ["$(_NetWasmJavaScriptPageHost)"] = named.Contains("page") ? "true" : "false",
+            ["$(_NetWasmJavaScriptWorkerHost)"] = named.Contains("worker") ? "true" : "false",
+            ["$(NetWasmHotReload)"] = hotReload,
+        };
+        bool Holds(string condition) => condition.Split(" AND ").All(part =>
+        {
+            foreach (var (name, value) in properties) part = part.Replace(name, value, StringComparison.Ordinal);
+            var sides = part.Split(part.Contains("!=", StringComparison.Ordinal) ? "!=" : "==");
+            return (sides[0].Trim() == sides[1].Trim()) == part.Contains("==", StringComparison.Ordinal);
+        });
+        var shares = site.Descendants().Single(element => element.Name.LocalName == "_NetWasmWorkerSharesPageHost");
+        properties["$(_NetWasmWorkerSharesPageHost)"] = Holds(shares.Attribute("Condition")!.Value) ? "true" : "";
+
+        var bundles = site.Elements().Where(element => element.Name.LocalName == "NetWasmBundleJavaScriptTask")
+            .Select(task => (Entry: task.Attribute("EntryPath")!.Value, Worker: (string?)task.Attribute("WorkerEntryPath"), Condition: task.Attribute("Condition")!.Value))
+            .Where(task => task.Entry is "$(_NetWasmPageHostEntryPath)" or "$(_NetWasmWorkerHostEntryPath)" && Holds(task.Condition))
+            .Select(task => task.Worker is not null ? "Shared" : task.Entry.Contains("Page", StringComparison.Ordinal) ? "Page" : "Worker");
+        Assert.Equal(expected, string.Join(",", bundles));
+    }
+
     [Fact]
     public void SymbolsSidecarsArePublishedForEveryDeploymentMode()
     {

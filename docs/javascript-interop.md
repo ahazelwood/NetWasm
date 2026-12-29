@@ -90,7 +90,7 @@ in a worker.
 | --- | --- | --- |
 | `page` (default) | Synchronous exports return values; `Task` exports return Promises. Import modules may use the DOM. | C# drives page UI, or calls are short. |
 | `worker` | Every export returns a Promise. Import modules run in the worker and reach the page through notifications. | Work is long enough to block the page. |
-| `page;worker` | Publishes both, each with its own small host. | The page needs some calls of each kind. |
+| `page;worker` | Publishes both. The worker loads the host code they share from the page's file, `netwasm.page.mjs`. | The page needs some calls of each kind. |
 | `node` | As `page`, from Node.js code. Bundled modules, a project reference's or package's included, are bound as on the page; host-supplied modules are passed to `open()`. | A server, CLI or serverless function calls C#. |
 | `custom` | As `page`. Your code compiles the module and reads its files; see [Load the module yourself](#load-the-module-yourself). | The app's files come from somewhere other than a URL or a folder, such as a cache, an archive or your own server. |
 

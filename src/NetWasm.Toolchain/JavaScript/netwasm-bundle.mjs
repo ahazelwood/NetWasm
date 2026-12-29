@@ -4,8 +4,8 @@
 
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, dirname, isAbsolute, normalize } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { rolldown } from "rolldown";
 
@@ -48,51 +48,86 @@ function describe(error) {
 }
 
 function readInvocation(values) {
-  if (values[0] === "bundle"
-      && values.length === 8
-      && values[2] === "--output"
-      && values[4] === "--platform"
-      && ["browser", "node"].includes(values[5])
-      && values[6] === "--minify"
-      && ["true", "false"].includes(values[7])
-      && isAbsolute(values[1])
-      && isAbsolute(values[3])) {
-    return () => bundle(values[1], values[3], values[5], values[7] === "true");
+  if (values[0] !== "bundle" || values.length !== 8 && values.length !== 12
+      || values[2] !== "--output"
+      || values[4] !== "--platform"
+      || !["browser", "node"].includes(values[5])
+      || values[6] !== "--minify"
+      || !["true", "false"].includes(values[7])
+      || !isAbsolute(values[1])
+      || !isAbsolute(values[3])) {
+    return null;
   }
-  return null;
+  const entry = { input: values[1], output: values[3] };
+  const minify = values[7] === "true";
+  if (values.length === 8) return async () => write(entry.output, await bundle(entry.input, values[5], minify));
+  // The worker's file imports the page's by its name, so the two are in one folder under different names.
+  if (values[8] !== "--worker" || values[10] !== "--worker-output" || values[5] !== "browser"
+      || !isAbsolute(values[9]) || !isAbsolute(values[11])
+      || dirname(values[3]) !== dirname(values[11])
+      || basename(values[3]).toLowerCase() === basename(values[11]).toLowerCase()) {
+    return null;
+  }
+  return () => bundleWithWorker(entry, { input: values[9], output: values[11] }, minify);
 }
 
-async function bundle(input, output, platform, minify) {
+async function bundle(input, platform, minify) {
+  const chunks = await generate(input, platform, { codeSplitting: false, minify });
+  if (chunks.length !== 1 || chunks[0].type !== "chunk" || chunks[0].isEntry !== true) {
+    throw new Error("bundler did not produce one entry chunk");
+  }
+  return chunks[0];
+}
+
+// A page and a worker of one program are mostly the same code. The page's bundle is what it would be alone, and exports what the
+// worker's shares with it. When that would take a third file, as for an app's module that loads another one later, each is a bundle
+// of its own.
+async function bundleWithWorker(page, worker, minify) {
+  const importPage = {
+    name: "netwasm-worker-of-page",
+    transform: (code, id) => normalize(id) === normalize(worker.input) ? `import ${JSON.stringify(pathToFileURL(page.input).href)};\n${code}` : null,
+  };
+  const chunks = await generate({ page: page.input, worker: worker.input }, "browser", {
+    entryFileNames: chunk => basename(chunk.name === "page" ? page.output : worker.output),
+    minify,
+    // The names last from one build to the next, so a browser that has another build's page file reports a missing export, or
+    // finds the function it asked for, and never takes one for another.
+    minifyInternalExports: false,
+  }, { plugins: [importPage], preserveEntrySignatures: "allow-extension" });
+  const find = name => chunks.find(chunk => chunk.type === "chunk" && chunk.isEntry && chunk.name === name);
+  const shared = chunks.length === 2 && find("page")?.imports.length === 0 && find("worker") !== undefined;
+  const pageChunk = shared ? find("page") : await bundle(page.input, "browser", minify);
+  const workerChunk = shared ? find("worker") : await bundle(worker.input, "browser", minify);
+  await mkdir(dirname(worker.output), { recursive: true });
+  await writeFile(worker.output, workerChunk.code, "utf8");
+  // One list for both, since the build bundles both or neither.
+  await write(page.output, { code: pageChunk.code, moduleIds: [...new Set([...pageChunk.moduleIds, ...workerChunk.moduleIds])] });
+}
+
+async function generate(input, platform, output, { plugins = [], ...options } = {}) {
   const build = await rolldown({
     // Region comments name each source by its path on the build machine.
     experimental: { attachDebugInfo: "none" },
     external: id => platform === "node" && id.startsWith("node:"),
     input,
     platform,
-    plugins: [fileUrls],
+    plugins: [fileUrls, ...plugins],
     treeshake: true,
+    ...options,
   });
   try {
-    const generated = await build.generate({
-      codeSplitting: false,
-      format: "esm",
-      minify,
-      sourcemap: false,
-    });
-    if (generated.output.length !== 1
-        || generated.output[0].type !== "chunk"
-        || generated.output[0].isEntry !== true) {
-      throw new Error("bundler did not produce one entry chunk");
-    }
-    await mkdir(dirname(output), { recursive: true });
-    await writeFile(output, generated.output[0].code, "utf8");
-    // The files the bundle read, so a build can tell when bundling again would write the same.
-    // Rolldown's own modules start with a NUL; any other kind of module leaves no list.
-    const ids = generated.output[0].moduleIds;
-    if (ids.every(id => isAbsolute(id) || id.startsWith("\0"))) {
-      await writeFile(`${output}.inputs.json`, JSON.stringify(ids.filter(id => isAbsolute(id))), "utf8");
-    }
+    return (await build.generate({ format: "esm", sourcemap: false, ...output })).output;
   } finally {
     await build.close();
+  }
+}
+
+async function write(output, { code, moduleIds }) {
+  await mkdir(dirname(output), { recursive: true });
+  await writeFile(output, code, "utf8");
+  // The files the bundle read, so a build can tell when bundling again would write the same.
+  // Rolldown's own modules start with a NUL; any other kind of module leaves no list.
+  if (moduleIds.every(id => isAbsolute(id) || id.startsWith("\0"))) {
+    await writeFile(`${output}.inputs.json`, JSON.stringify(moduleIds.filter(id => isAbsolute(id))), "utf8");
   }
 }

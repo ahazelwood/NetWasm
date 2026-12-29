@@ -26,6 +26,9 @@ public sealed class NetWasmBundleJavaScriptTask : Microsoft.Build.Utilities.Task
     [Required] public string OutputPath { get; set; } = string.Empty;
     [Required] public string Platform { get; set; } = string.Empty;
     public bool Minify { get; set; }
+    // The host of a worker of the same program, which then shares the page's code. Both or neither.
+    public string WorkerEntryPath { get; set; } = string.Empty;
+    public string WorkerOutputPath { get; set; } = string.Empty;
 
     [Output] public string BundlePath { get; private set; } = string.Empty;
 
@@ -39,7 +42,12 @@ public sealed class NetWasmBundleJavaScriptTask : Microsoft.Build.Utilities.Task
                 Path.GetFullPath(EntryPath),
                 Path.GetFullPath(OutputPath),
                 Platform,
-                Minify);
+                Minify)
+            {
+                Worker = WorkerEntryPath.Length == 0 && WorkerOutputPath.Length == 0
+                    ? null
+                    : new(Path.GetFullPath(WorkerEntryPath), Path.GetFullPath(WorkerOutputPath)),
+            };
             _bundler.Bundle(request);
             BundlePath = request.OutputPath;
             return true;

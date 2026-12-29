@@ -9,7 +9,14 @@ public sealed record JavaScriptBundleRequest(
     string EntryPath,
     string OutputPath,
     string Platform,
-    bool Minify);
+    bool Minify)
+{
+    /// <summary>The host of a worker, bundled with this page's so that the two share its code, or null.</summary>
+    public JavaScriptWorkerBundle? Worker { get; init; }
+}
+
+/// <summary>A worker's bundle, which imports the page's from the same folder.</summary>
+public sealed record JavaScriptWorkerBundle(string EntryPath, string OutputPath);
 
 public interface IJavaScriptBundler
 {

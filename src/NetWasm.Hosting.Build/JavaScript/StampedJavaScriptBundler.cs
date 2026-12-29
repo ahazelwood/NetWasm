@@ -20,13 +20,13 @@ public sealed class StampedJavaScriptBundler(IJavaScriptBundler bundler) : IJava
     {
         ArgumentNullException.ThrowIfNull(request);
         var stampPath = request.OutputPath + ".stamp";
-        if (File.Exists(request.OutputPath) && File.Exists(stampPath) &&
+        if (File.Exists(request.OutputPath) && File.Exists(stampPath) && HasWorker(request) &&
             Stamp(request) is { } current && File.ReadAllText(stampPath) == current)
         {
             return;
         }
         // A bundle that fails leaves neither file, so the next build bundles again.
-        foreach (var path in new[] { stampPath, InputsPath(request) })
+        foreach (var path in new[] { stampPath, InputsPath(request.OutputPath) }.Concat(OwnNotes(request.Worker)))
         {
             if (File.Exists(path))
             {
@@ -46,7 +46,7 @@ public sealed class StampedJavaScriptBundler(IJavaScriptBundler bundler) : IJava
         string[]? inputs;
         try
         {
-            var path = InputsPath(request);
+            var path = InputsPath(request.OutputPath);
             if (!File.Exists(path))
             {
                 return null;
@@ -67,8 +67,9 @@ public sealed class StampedJavaScriptBundler(IJavaScriptBundler bundler) : IJava
         {
             typeof(StampedJavaScriptBundler).Assembly.ManifestModule.ModuleVersionId.ToString("N"),
             request.EntryPath, request.OutputPath, request.Platform, request.Minify ? "minified" : "readable",
+            request.Worker?.EntryPath, request.Worker?.OutputPath,
         };
-        foreach (var input in inputs.Prepend(request.EntryPath))
+        foreach (var input in Entries(request).Concat(inputs))
         {
             contents.Add(input);
             contents.Add(File.Exists(input)
@@ -78,5 +79,15 @@ public sealed class StampedJavaScriptBundler(IJavaScriptBundler bundler) : IJava
         return FileTreeStamp.Compute(contents, [request.NodePath, Path.GetDirectoryName(request.CommandPath)]);
     }
 
-    private static string InputsPath(JavaScriptBundleRequest request) => request.OutputPath + ".inputs.json";
+    private static IEnumerable<string> Entries(JavaScriptBundleRequest request) =>
+        request.Worker is { } worker ? [request.EntryPath, worker.EntryPath] : [request.EntryPath];
+
+    // A worker's bundle that has notes of its own was made alone since, so it is not the one that the page's notes are about.
+    private static bool HasWorker(JavaScriptBundleRequest request) =>
+        request.Worker is not { } worker || File.Exists(worker.OutputPath) && !OwnNotes(worker).Any(File.Exists);
+
+    private static string[] OwnNotes(JavaScriptWorkerBundle? worker) =>
+        worker is null ? [] : [worker.OutputPath + ".stamp", InputsPath(worker.OutputPath)];
+
+    private static string InputsPath(string outputPath) => outputPath + ".inputs.json";
 }

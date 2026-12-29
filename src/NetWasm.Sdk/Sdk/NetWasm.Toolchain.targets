@@ -1607,6 +1607,9 @@
       <!-- Only a host whose build publishes the stack traces' names carries the code that reads them. -->
       <_NetWasmHostStackTraceNames>false</_NetWasmHostStackTraceNames>
       <_NetWasmHostStackTraceNames Condition="'$(NetWasmMethodSymbolsPath)' != '' AND Exists('$(NetWasmMethodSymbolsPath)')">true</_NetWasmHostStackTraceNames>
+      <!-- An app that has both hosts publishes the code they share once, in the page's. A hot-reload build bundles them apart, since
+           an edit replaces one file at a time. -->
+      <_NetWasmWorkerSharesPageHost Condition="'$(_NetWasmJavaScriptPageHost)' == 'true' AND '$(_NetWasmJavaScriptWorkerHost)' == 'true' AND '$(NetWasmHotReload)' != 'true'">true</_NetWasmWorkerSharesPageHost>
       <_NetWasmPageHostPlatform>browser</_NetWasmPageHostPlatform>
       <_NetWasmPageHostPlatform Condition="'$(NetWasmHotReload)' == 'true'">browser-hot-reload</_NetWasmPageHostPlatform>
     </PropertyGroup>
@@ -1624,7 +1627,7 @@
                                    Modules="@(_NetWasmBundledJavaScriptModule)"
                                    Arguments="@(_NetWasmExecutionArgument)"
                                    EnvironmentVariables="@(NetWasmEnvironmentVariable)" />
-    <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmJavaScriptPageHost)' == 'true'"
+    <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmJavaScriptPageHost)' == 'true' AND '$(_NetWasmWorkerSharesPageHost)' != 'true'"
                                 NodePath="$(NetWasmNodePath)"
                                 CommandPath="$(NetWasmHostingBundleCommandPath)"
                                 EntryPath="$(_NetWasmPageHostEntryPath)"
@@ -1691,7 +1694,16 @@
                                      Modules="@(_NetWasmBundledJavaScriptModule)"
                                      Arguments="@(_NetWasmExecutionArgument)"
                                      EnvironmentVariables="@(NetWasmEnvironmentVariable)" />
-    <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmJavaScriptWorkerHost)' == 'true'"
+    <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmWorkerSharesPageHost)' == 'true'"
+                                NodePath="$(NetWasmNodePath)"
+                                CommandPath="$(NetWasmHostingBundleCommandPath)"
+                                EntryPath="$(_NetWasmPageHostEntryPath)"
+                                OutputPath="$(_NetWasmPageHostBundlePath)"
+                                WorkerEntryPath="$(_NetWasmWorkerHostEntryPath)"
+                                WorkerOutputPath="$(_NetWasmWorkerHostBundlePath)"
+                                Platform="browser"
+                                Minify="$(NetWasmMinifyJavaScript)" />
+    <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmJavaScriptWorkerHost)' == 'true' AND '$(_NetWasmWorkerSharesPageHost)' != 'true'"
                                 NodePath="$(NetWasmNodePath)"
                                 CommandPath="$(NetWasmHostingBundleCommandPath)"
                                 EntryPath="$(_NetWasmWorkerHostEntryPath)"

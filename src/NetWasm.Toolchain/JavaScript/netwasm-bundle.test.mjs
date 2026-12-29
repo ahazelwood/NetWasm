@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -66,6 +66,68 @@ test("fails on a missing file and keeps build-machine paths out of a bundle", as
   });
 });
 
+// Writes the entries of a page and a worker that share a module, bundles them together, and gives the folder of the bundles.
+async function bundleTogether(directory, { page = "", worker = "", minify = "true" } = {}) {
+  await writeFile(path.join(directory, "shared.mjs"),
+    "export class Failure extends Error {}\nexport const fail = () => { throw new Failure(\"shared-code\"); };\n");
+  await writeFile(path.join(directory, "page-entry.mjs"),
+    `import { fail } from "./shared.mjs";\n${page}export const openPage = () => fail();\n`);
+  await writeFile(path.join(directory, "worker-entry.mjs"),
+    "import { Failure, fail } from \"./shared.mjs\";\n" + worker
+    + "try { fail(); } catch (error) { globalThis.workerSaw = [error instanceof Failure, import.meta.url]; }\n");
+  // A folder for each, since Node.js loads a module once.
+  const folder = path.join(directory, `out-${minify}`);
+  const result = run("bundle", path.join(directory, "page-entry.mjs"), "--output", path.join(folder, "netwasm.page.mjs"),
+    "--platform", "browser", "--minify", minify,
+    "--worker", path.join(directory, "worker-entry.mjs"), "--worker-output", path.join(folder, "App.worker.mjs"));
+  assert.equal(result.status, 0, result.stderr);
+  return folder;
+}
+
+async function loadBoth(folder) {
+  const page = await import(pathToFileURL(path.join(folder, "netwasm.page.mjs")).href);
+  assert.throws(() => page.openPage(), { message: "shared-code" });
+  const address = pathToFileURL(path.join(folder, "App.worker.mjs")).href;
+  await import(address);
+  assert.deepEqual(globalThis.workerSaw, [true, address]);
+  delete globalThis.workerSaw;
+}
+
+test("a worker bundled with its page imports the code they share from the page's file", async () => {
+  await withDirectory(async directory => {
+    for (const minify of ["false", "true"]) {
+      const folder = await bundleTogether(directory, { minify });
+      assert.deepEqual((await readdir(folder)).sort(), ["App.worker.mjs", "netwasm.page.mjs", "netwasm.page.mjs.inputs.json"]);
+      const page = await readFile(path.join(folder, "netwasm.page.mjs"), "utf8");
+      const worker = await readFile(path.join(folder, "App.worker.mjs"), "utf8");
+      assert.ok(page.includes("shared-code") && !worker.includes("shared-code"), worker);
+      assert.doesNotMatch(page, /\bimport\s*[{"'(]/u);
+      assert.match(worker, /from\s*"\.\/netwasm\.page\.mjs"/u);
+      // By their own names, so a page file of another build is not taken for this one's.
+      assert.match(worker, /\bfail\b/u);
+      for (const text of [page, worker]) assert.ok(!text.includes(path.basename(directory)), text);
+      const inputs = JSON.parse(await readFile(path.join(folder, "netwasm.page.mjs.inputs.json"), "utf8"));
+      assert.deepEqual(inputs.map(input => path.basename(input)).sort(), ["page-entry.mjs", "shared.mjs", "worker-entry.mjs"]);
+      await loadBoth(folder);
+    }
+  });
+});
+
+test("a page and a worker that would need a third file are bundled apart", async () => {
+  await withDirectory(async directory => {
+    await writeFile(path.join(directory, "later.mjs"), "export const later = \"loaded-later\";\n");
+    const folder = await bundleTogether(directory, { page: "export const later = () => import(\"./later.mjs\");\n" });
+    assert.deepEqual((await readdir(folder)).sort(), ["App.worker.mjs", "netwasm.page.mjs", "netwasm.page.mjs.inputs.json"]);
+    const worker = await readFile(path.join(folder, "App.worker.mjs"), "utf8");
+    assert.ok(worker.includes("shared-code") && !worker.includes("netwasm.page.mjs"), worker);
+    assert.ok((await readFile(path.join(folder, "netwasm.page.mjs"), "utf8")).includes("loaded-later"));
+    const inputs = JSON.parse(await readFile(path.join(folder, "netwasm.page.mjs.inputs.json"), "utf8"));
+    assert.deepEqual(inputs.map(input => path.basename(input)).sort(),
+      ["later.mjs", "page-entry.mjs", "shared.mjs", "worker-entry.mjs"]);
+    await loadBoth(folder);
+  });
+});
+
 test("rejects invalid invocations before bundling", async () => {
   await withDirectory(async directory => {
     for (const arguments_ of [
@@ -76,6 +138,18 @@ test("rejects invalid invocations before bundling", async () => {
       ["bundle", path.join(directory, "entry.mjs"), "--output", path.join(directory, "out.mjs"), "--platform", "browser"],
       ["bundle", path.join(directory, "entry.mjs"), "--output", path.join(directory, "out.mjs"),
         "--platform", "deno", "--minify", "false"],
+      ...[
+        ["--worker", path.join(directory, "worker.mjs")],
+        ["--client", path.join(directory, "worker.mjs"), "--worker-output", path.join(directory, "worker-out.mjs")],
+        ["--worker", path.join(directory, "worker.mjs"), "--output", path.join(directory, "worker-out.mjs")],
+        ["--worker", "worker.mjs", "--worker-output", path.join(directory, "worker-out.mjs")],
+        ["--worker", path.join(directory, "worker.mjs"), "--worker-output", "worker-out.mjs"],
+        ["--worker", path.join(directory, "worker.mjs"), "--worker-output", path.join(directory, "other", "worker-out.mjs")],
+        ["--worker", path.join(directory, "worker.mjs"), "--worker-output", path.join(directory, "OUT.mjs")],
+      ].map(worker => ["bundle", path.join(directory, "entry.mjs"), "--output", path.join(directory, "out.mjs"),
+        "--platform", "browser", "--minify", "false", ...worker]),
+      ["bundle", path.join(directory, "entry.mjs"), "--output", path.join(directory, "out.mjs"), "--platform", "node",
+        "--minify", "false", "--worker", path.join(directory, "worker.mjs"), "--worker-output", path.join(directory, "worker-out.mjs")],
     ]) {
       const result = run(...arguments_);
       assert.equal(result.status, 2);

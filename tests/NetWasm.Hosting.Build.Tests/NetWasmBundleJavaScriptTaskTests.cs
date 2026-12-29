@@ -25,6 +25,36 @@ public sealed class NetWasmBundleJavaScriptTaskTests
     }
 
     [Fact]
+    public void AWorkerIsBundledWithItsPage()
+    {
+        var bundler = new Bundler(_ => { });
+        var task = Create(bundler, new());
+        task.WorkerEntryPath = "worker-entry.mjs";
+        task.WorkerOutputPath = "worker.mjs";
+
+        Assert.True(task.Execute());
+
+        Assert.Equal(new(Path.GetFullPath("worker-entry.mjs"), Path.GetFullPath("worker.mjs")), bundler.Request!.Worker);
+    }
+
+    [Theory]
+    [InlineData("worker-entry.mjs", "")]
+    [InlineData("", "worker.mjs")]
+    public void AWorkerNeedsItsEntryAndItsOutput(string entry, string output)
+    {
+        var build = new RecordingBuildEngine();
+        var bundler = new Bundler(_ => { });
+        var task = Create(bundler, build);
+        task.WorkerEntryPath = entry;
+        task.WorkerOutputPath = output;
+
+        Assert.False(task.Execute());
+
+        Assert.Null(bundler.Request);
+        Assert.StartsWith("NWSDK140: ", Assert.Single(build.Errors), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AFailedBundleIsABuildError()
     {
         var build = new RecordingBuildEngine();

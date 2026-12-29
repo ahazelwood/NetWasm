@@ -40,6 +40,27 @@ public sealed class ProcessJavaScriptBundlerTests
     }
 
     [Fact]
+    public void AWorkerIsNamedAfterItsPage()
+    {
+        using var directory = TemporaryDirectory.Create();
+        var output = Path.Combine(directory.Path, "page.mjs");
+        var worker = new JavaScriptWorkerBundle(Path.Combine(directory.Path, "worker-entry.mjs"), Path.Combine(directory.Path, "worker.mjs"));
+        var process = new RecordingProcess(request =>
+        {
+            File.WriteAllText(output, "page");
+            File.WriteAllText(worker.OutputPath, "worker");
+        });
+        var tool = Path.Combine(directory.Path, "tool");
+
+        new ProcessJavaScriptBundler(process).Bundle(new(tool, tool, tool, output, "browser", true) { Worker = worker });
+
+        Assert.Equal<string>(
+            ["bundle", tool, "--output", output, "--platform", "browser", "--minify", "true",
+                "--worker", worker.EntryPath, "--worker-output", worker.OutputPath],
+            process.Request!.Arguments);
+    }
+
+    [Fact]
     public void RejectsInvalidRequestsBeforeProcessExecution()
     {
         var process = new RecordingProcess(_ => Assert.Fail("Must not execute."));
@@ -50,6 +71,10 @@ public sealed class ProcessJavaScriptBundlerTests
             absolute, absolute, absolute, absolute, "universal", false)));
         Assert.Throws<ArgumentException>(() => subject.Bundle(new(
             "node", absolute, absolute, absolute, "node", false)));
+        var page = new JavaScriptBundleRequest(absolute, absolute, absolute, absolute, "browser", false);
+        Assert.Throws<ArgumentException>(() => subject.Bundle(page with { Worker = new("worker.mjs", absolute) }));
+        Assert.Throws<ArgumentException>(() => subject.Bundle(page with { Worker = new(absolute, "worker.mjs") }));
+        Assert.Throws<ArgumentException>(() => subject.Bundle(page with { Platform = "node", Worker = new(absolute, absolute) }));
         Assert.Null(process.Request);
     }
 
@@ -63,6 +88,11 @@ public sealed class ProcessJavaScriptBundlerTests
             new(path, path, path, Path.Combine(directory.Path, "bundle.mjs"), "node", false)));
 
         Assert.Equal("The NetWasm JavaScript bundler produced no output.", error.Message);
+
+        var page = Path.Combine(directory.Path, "page.mjs");
+        var onlyThePage = new ProcessJavaScriptBundler(new RecordingProcess(_ => File.WriteAllText(page, "page")));
+        Assert.Throws<InvalidOperationException>(() => onlyThePage.Bundle(
+            new(path, path, path, page, "browser", false) { Worker = new(path, Path.Combine(directory.Path, "worker.mjs")) }));
     }
 
     [Fact]

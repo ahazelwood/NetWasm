@@ -361,7 +361,7 @@
       "id": "hosting-bundle.command",
       "version": "3",
       "relativePath": "tools/bundler/netwasm-bundle.mjs",
-      "sha256": "3b75db48881a9e816e881bdd5690d3c36158893bc5fbc1320dfc2472204916cc"
+      "sha256": "a82eefccf0f7bd28db56632b7217b757f72a9de5d7e3e05b47a776322651a8fe"
     },
     {
       "id": "rolldown.package",
