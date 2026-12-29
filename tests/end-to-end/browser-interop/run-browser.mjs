@@ -90,7 +90,7 @@ for (const file of await readdir(root, { recursive: true })) {
 const listedTypeSymbols = deployments
   .filter(deployment => !["/tampered/", "/absent/"].some(prefix => deployment.manifestPath.startsWith(prefix)))
   .flatMap(deployment => deployment.artifacts)
-  .filter(artifact => artifact.role === "type-symbols").map(artifact => artifact.path);
+  .filter(artifact => ["type-symbols", "type-names"].includes(artifact.role)).map(artifact => artifact.path);
 // The files a fixture's own page script fetches (some hash the deployment manifest), each once beside the host's.
 const fixtureFetches = [...(await readFile(resolve(root, "app.mjs"), "utf8").catch(() => ""))
   .matchAll(/fetch\("\.(\/[^"]+)"\)/gu)].map(match => match[1]);
@@ -203,7 +203,7 @@ try {
           }
         }
       }
-      const typeSymbolRequests = hostRequests.filter(path => path.endsWith(".type-symbols"));
+      const typeSymbolRequests = hostRequests.filter(path => /\.type-(?:symbols|names\.json)$/u.test(path));
       // A deployment that lists no type-symbols file (NetWasmTypeNames=None) has none requested, and one that lists
       // it has it read at startup.
       if (listedTypeSymbols.length === 0) {
