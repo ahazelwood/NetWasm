@@ -160,7 +160,7 @@ public sealed class NativeCallbackDceIntegrationTests
             EntryPointKind: CompilerEntryPointKind.ManagedExecutable));
         Assert.Null(compilation.NativeCallbackSupport);
         Assert.Empty(compilation.NativeImports);
-        Assert.Empty(compilation.RuntimeFeatures);
+        Assert.Equal([NetWasmRuntimeFeatureIds.UnhandledExceptionReport], compilation.RuntimeFeatures);
         Assert.Empty(compilation.Program.NativeCallbacks);
         Assert.DoesNotContain(compilation.Program.Methods.Values,
             method => method.Method.Definition.Name == "NeverCalled");
