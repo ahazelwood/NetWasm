@@ -92,6 +92,20 @@ class WorkflowTests(unittest.TestCase):
         for properties in ("Directory.Build.props", "src/Directory.Build.props", "tests/Directory.Build.props"):
             self.assertNotIn("RunAnalyzers", (ROOT / properties).read_text(encoding="utf-8"))
 
+    def test_each_change_repeats_the_linux_host_tools_and_a_release_needs_every_systems(self):
+        validation = (ROOT / ".github" / "workflows" / "validation.yml").read_text(encoding="utf-8")
+
+        def hosts(workflow: str, name: str) -> set[tuple[str, str]]:
+            job = re.search(rf"^  {name}:\n((?:(?:    .*)?\n)+)", workflow, re.M).group(1)
+            return set(re.findall(r"- runner: (\S+)\n +rid: (\S+)", job))
+
+        built = hosts(self.ci, "host-tools")
+        self.assertEqual({host for host in built if host[1].startswith("linux-")}, hosts(self.ci, "host-tools-repeat"))
+        self.assertEqual(built, hosts(validation, "host-tools-repeat"))
+        # A release reads the receipt, or the run as a whole.
+        receipt = validation[validation.index("  qualification:\n"):]
+        self.assertIn("host-tools-repeat", re.search(r"needs: \[(.*)\]", receipt).group(1))
+
     def test_an_installation_that_may_fail_is_tried_again_by_a_step_that_may_not(self):
         steps = re.findall(r"^      - (.+\n(?:(?:        .*)?\n)+)", self.ci, re.M)
         lenient = [index for index, step in enumerate(steps)
