@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+# SPDX-License-Identifier: MIT
+
+"""Installs the pinned Playwright's browsers and the system packages they need, in at most two attempts.
+
+A stalled apt mirror can hold an install for as long as a job may run, so each attempt has its own limit.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+ATTEMPT_SECONDS = 12 * 60
+COMMANDS = (("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"),
+            ("npx", "--no-install", "playwright", "install", "--with-deps", "chromium", "firefox", "webkit"))
+
+
+def end(process: subprocess.Popen) -> None:
+    """Ends a command and what it started, but for what it started as root."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    process.kill()
+    process.wait()
+
+
+def attempt(seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    for name, *arguments in COMMANDS:
+        # npm is a .cmd file on Windows, which only its whole path names.
+        process = subprocess.Popen([shutil.which(name) or name, *arguments], cwd=ROOT, stdin=subprocess.DEVNULL,
+                                   start_new_session=os.name != "nt")
+        try:
+            code = process.wait(max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            end(process)
+            print(f"{name} did not end in time.", flush=True)
+            return False
+        if code != 0:
+            print(f"{name} failed with exit code {code}.", flush=True)
+            return False
+    return True
+
+
+def free_the_package_lock() -> None:
+    """Playwright starts apt-get as root, which outlives an attempt that ran out of time and keeps the package lock.
+    Packages it had downloaded are used again."""
+    subprocess.run(["sudo", "pkill", "-x", "apt-get"], check=False)
+    deadline = time.monotonic() + 120
+    while subprocess.run(["pgrep", "-x", "apt-get|dpkg"], stdout=subprocess.DEVNULL, check=False).returncode == 0:
+        if time.monotonic() > deadline:
+            print("apt-get or dpkg still runs.", flush=True)
+            break
+        time.sleep(1)
+    subprocess.run(["sudo", "dpkg", "--configure", "-a"], check=False)
+
+
+def main() -> int:
+    if attempt(ATTEMPT_SECONDS):
+        return 0
+    print("Trying to install the browsers once more.", flush=True)
+    if sys.platform == "linux":
+        free_the_package_lock()
+    return 0 if attempt(ATTEMPT_SECONDS) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

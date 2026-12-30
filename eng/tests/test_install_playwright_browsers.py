@@ -1,0 +1,63 @@
+# Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+# SPDX-License-Identifier: MIT
+
+import contextlib
+import importlib.util
+import io
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+
+SPEC = importlib.util.spec_from_file_location("install_playwright_browsers",
+                                              Path(__file__).resolve().parents[1] / "install-playwright-browsers.py")
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+# Notes that it ran, then ends with the next of the codes it was given, or starts a process that outlives it.
+COMMAND = """
+import subprocess, sys, time
+from pathlib import Path
+notes, name, codes = Path(sys.argv[1]), sys.argv[2], sys.argv[3].split(",")
+ran = notes.read_text().split().count(name) if notes.exists() else 0
+with notes.open("a") as out: out.write(name + "\\n")
+code = codes[min(ran, len(codes) - 1)]
+if code == "hang":
+    subprocess.run([sys.executable, "-c", "import sys,time; time.sleep(4); open(sys.argv[1], 'a').write('outlived\\\\n')", str(notes)])
+sys.exit(int(code))
+"""
+
+
+class InstallPlaywrightBrowsersTests(unittest.TestCase):
+    def install(self, npm: str, browsers: str, *, seconds: float = 30, wait: float = 0):
+        with tempfile.TemporaryDirectory() as directory:
+            notes = Path(directory) / "notes.txt"
+            commands = tuple((sys.executable, "-c", COMMAND, str(notes), name, codes)
+                             for name, codes in (("npm", npm), ("browsers", browsers)))
+            freed = mock.Mock()
+            with mock.patch.multiple(MODULE, COMMANDS=commands, ATTEMPT_SECONDS=seconds, free_the_package_lock=freed), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                code = MODULE.main()
+            time.sleep(wait)
+            self.assertEqual(int(sys.platform == "linux" and notes.read_text().split().count("npm") == 2), freed.call_count)
+            return code, notes.read_text().split()
+
+    def test_installs_once_when_that_works(self):
+        self.assertEqual((0, ["npm", "browsers"]), self.install("0", "0"))
+
+    def test_tries_once_more_after_a_failure_of_either_command(self):
+        self.assertEqual((0, ["npm", "npm", "browsers"]), self.install("1,0", "0"))
+        self.assertEqual((0, ["npm", "browsers", "npm", "browsers"]), self.install("0", "7,0"))
+
+    def test_fails_after_the_second_attempt(self):
+        self.assertEqual((1, ["npm", "browsers", "npm", "browsers"]), self.install("0", "7"))
+
+    def test_an_attempt_that_hangs_is_ended_with_what_it_started(self):
+        code, notes = self.install("0", "hang,0", seconds=2, wait=3.5)
+        self.assertEqual((0, ["npm", "browsers", "npm", "browsers"]), (code, notes))
+
+
+if __name__ == "__main__":
+    unittest.main()
