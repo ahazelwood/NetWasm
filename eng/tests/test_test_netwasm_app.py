@@ -22,7 +22,13 @@ case "$*" in *"-p:ArtifactsPath="*) ;; *) exit 9 ;; esac
 for argument; do case "$argument" in *.csproj) project="$(basename "$argument" .csproj)" ;; esac; done
 lane="$1"; case "$*" in *"--configuration Debug"*) lane=debug ;; esac
 echo "+ $project $lane" >> "$NOTES"; sleep 0.4; echo "- $project $lane" >> "$NOTES"
-if [ "$lane" = debug ] && [ "$project" = "${GONE:-}" ]; then kill -9 $(ps -o ppid= -p "$PPID"); fi
+if [ "$lane" = debug ] && [ "$project" = "${GONE:-}" ]; then
+  # Up to the process the script itself started: some bash versions keep one between it and this one, some do not.
+  parent() { ps -o ppid= -p "$1" | tr -d ' '; }
+  lost="$PPID"
+  while [ "$(parent "$(parent "$lost")")" != "$TESTER" ]; do lost="$(parent "$lost")"; [ "${lost:-0}" -gt 1 ] || exit 8; done
+  kill -9 "$lost"
+fi
 if [ "$lane" = debug ] && [ "$project" = "${BROKEN:-}" ]; then echo "error CS0001: broken"; exit 4; fi
 """
 
@@ -60,7 +66,7 @@ class LibrarySuitesTests(unittest.TestCase):
                 [shutil.which("bash"), (source / "eng/test-netwasm-app.sh").as_posix(), feed.as_posix(), VERSION,
                  "--log-directory", logs.as_posix(), *arguments],
                 capture_output=True, text=True, check=False, timeout=120,
-                env={**os.environ, **environment, "NOTES": notes.as_posix(),
+                env={**os.environ, **environment, "NOTES": notes.as_posix(), "TESTER": str(os.getpid()),
                      "PATH": str(tools) + os.pathsep + os.environ["PATH"]})
             summary = logs / "summary.txt"
             return (result, notes.read_text(encoding="utf-8").splitlines(),
