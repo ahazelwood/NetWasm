@@ -2,7 +2,10 @@
 # Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 # SPDX-License-Identifier: MIT
 
-"""Installs the pinned Playwright's browsers and the system packages they need, in at most two attempts.
+"""Installs the pinned Playwright's browsers and, but for Windows, the system packages they need, in at most two attempts.
+
+On Windows Server the only one is Media Foundation, a Windows feature that takes two to three minutes to install where
+all the browsers take half a minute. The fixtures play no media, and a browser that cannot start without it fails them.
 
 A stalled apt mirror can hold an install for as long as a job may run, so each attempt has its own limit.
 """
@@ -19,8 +22,15 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 ATTEMPT_SECONDS = 12 * 60
-COMMANDS = (("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"),
-            ("npx", "--no-install", "playwright", "install", "--with-deps", "chromium", "firefox", "webkit"))
+
+
+def commands(system: str) -> tuple[tuple[str, ...], ...]:
+    dependencies = () if system == "win32" else ("--with-deps",)
+    return (("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"),
+            ("npx", "--no-install", "playwright", "install", *dependencies, "chromium", "firefox", "webkit"))
+
+
+COMMANDS = commands(sys.platform)
 
 
 def end(process: subprocess.Popen) -> None:

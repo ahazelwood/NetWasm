@@ -54,6 +54,14 @@ class InstallPlaywrightBrowsersTests(unittest.TestCase):
     def test_fails_after_the_second_attempt(self):
         self.assertEqual((1, ["npm", "browsers", "npm", "browsers"]), self.install("0", "7"))
 
+    def test_installs_every_browser_and_the_system_packages_but_on_windows(self):
+        for system, packages in (("linux", True), ("darwin", True), ("win32", False)):
+            with self.subTest(system):
+                npm, browsers = MODULE.commands(system)
+                self.assertEqual(("npm", "ci"), npm[:2])
+                self.assertEqual(packages, "--with-deps" in browsers)
+                self.assertEqual(("chromium", "firefox", "webkit"), browsers[-3:])
+
     def test_an_attempt_that_hangs_is_ended_with_what_it_started(self):
         code, notes = self.install("0", "hang,0", seconds=2, wait=3.5)
         self.assertEqual((0, ["npm", "browsers", "npm", "browsers"]), (code, notes))
