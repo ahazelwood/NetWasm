@@ -81,8 +81,9 @@ class WorkflowTests(unittest.TestCase):
     def test_the_jobs_that_test_the_projects_analyze_them(self):
         """The package jobs build the same projects without the analyzers, so the test jobs must keep them on."""
         jobs = dict(re.findall(r"^  ([\w-]+):\n((?:(?:    .*)?\n)+)", self.ci, re.M))
-        self.assertEqual({"package", "host-tools"}, {name for name, body in jobs.items() if "RunAnalyzers: false" in body})
-        self.assertEqual(2, self.ci.count("RunAnalyzers"))
+        self.assertEqual({"package", "host-tools", "host-tools-repeat"},
+                         {name for name, body in jobs.items() if "RunAnalyzers: false" in body})
+        self.assertEqual(3, self.ci.count("RunAnalyzers"))
         workflow = (ROOT / ".github" / "workflows" / "compiler-tests.yml").read_text(encoding="utf-8")
         self.assertNotIn("RunAnalyzers", workflow)
         self.assertNotIn("RunAnalyzers", (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
