@@ -1150,7 +1150,7 @@ jobs:
           bash eng/test-netwasm-app.sh \
             "$RUNNER_TEMP/packages" "${{ needs.verify-packages.outputs.version }}" \
             --shard "${{ matrix.shard }}/${{ strategy.job-total }}" \
-            --parallel 2 \
+            --parallel "${{ matrix.shard > 3 && 3 || 2 }}" \
             --log-directory "$RUNNER_TEMP/library-suites"
       - name: Retain suite logs
         if: failure()
