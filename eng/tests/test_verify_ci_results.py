@@ -32,6 +32,7 @@ class CiResultTests(unittest.TestCase):
             "runtime-pack-hosts": "skipped",
             "loaded-compiler": "skipped",
             "browser-hosts": "skipped",
+            "browser-hosts-short": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
             "library-suites": "skipped",
@@ -53,6 +54,7 @@ class CiResultTests(unittest.TestCase):
             "runtime-pack-hosts": "skipped",
             "loaded-compiler": "skipped",
             "browser-hosts": "skipped",
+            "browser-hosts-short": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
             "library-suites": "skipped",
@@ -74,6 +76,7 @@ class CiResultTests(unittest.TestCase):
             "runtime-pack-hosts": "success",
             "loaded-compiler": "success",
             "browser-hosts": "success",
+            "browser-hosts-short": "success",
             "doomsharp": "success",
             "open-source-suts": "success",
             "library-suites": "success",
@@ -95,6 +98,7 @@ class CiResultTests(unittest.TestCase):
             "runtime-pack-hosts": "skipped",
             "loaded-compiler": "skipped",
             "browser-hosts": "skipped",
+            "browser-hosts-short": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
             "library-suites": "skipped",
@@ -121,6 +125,7 @@ class CiResultTests(unittest.TestCase):
                 "runtime-pack-hosts": "failure",
                 "loaded-compiler": "success",
                 "browser-hosts": "skipped",
+                "browser-hosts-short": "skipped",
                 "doomsharp": "skipped",
                 "open-source-suts": "skipped",
                 "library-suites": "skipped",
@@ -143,6 +148,7 @@ class CiResultTests(unittest.TestCase):
                 "runtime-pack-hosts": "success",
                 "loaded-compiler": "success",
                 "browser-hosts": "success",
+                "browser-hosts-short": "success",
                 "doomsharp": "success",
                 "open-source-suts": "success",
                 "library-suites": "success",
@@ -172,6 +178,7 @@ class CiResultTests(unittest.TestCase):
                 "runtime-pack-hosts": "success",
                 "loaded-compiler": "success",
                 "browser-hosts": "success",
+                "browser-hosts-short": "success",
                 "doomsharp": "success",
                 "open-source-suts": "failure",
                 "library-suites": "success",
@@ -194,10 +201,28 @@ class CiResultTests(unittest.TestCase):
                 "runtime-pack-hosts": "success",
                 "loaded-compiler": "success",
                 "browser-hosts": "success",
+                "browser-hosts-short": "success",
                 "doomsharp": "success",
                 "open-source-suts": "success",
                 "library-suites": "failure",
             })
+
+    def test_short_browser_jobs_are_required_and_run_whatever_doomsharps_result(self):
+        passed = {gate: "success" for gate in RESULTS.GATES}
+        passed.update({"docs": "skipped", "ci-infrastructure": "skipped"})
+        RESULTS.verify("full", passed)
+        for result in ("failure", "cancelled", "skipped"):
+            with self.subTest(result=result), self.assertRaises(ValueError):
+                RESULTS.verify("full", {**passed, "browser-hosts-short": result})
+
+        workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        job = workflow[workflow.index("\n  browser-hosts-short:\n"):workflow.index("\n  ci:\n")]
+        self.assertIn("needs: [impact, verify-packages, doomsharp]", job)
+        condition = next(line for line in job.splitlines() if line.startswith("    if: "))
+        self.assertIn("!cancelled()", condition)
+        self.assertIn("needs.verify-packages.result == 'success'", condition)
+        self.assertNotIn("doomsharp", condition)
+        self.assertIn("steps: *browser-steps", job)
 
 
 if __name__ == "__main__":

@@ -1229,37 +1229,28 @@ jobs:
       fail-fast: false
       matrix:
         host: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64]
-        group: [applications, page, behavior-debug, behavior-release, code-splitting, code-splitting-collectors]
-        # A collector's code is the same Wasm on every host: one host runs the split fixture under each of them.
-        exclude:
-          - host: linux-arm64
-            group: code-splitting-collectors
-          - host: macos-arm64
-            group: code-splitting-collectors
-          - host: windows-x64
-            group: code-splitting-collectors
-          - host: windows-arm64
-            group: code-splitting-collectors
+        group: [behavior-debug, behavior-release]
         include:
-          - host: linux-x64
+          - &browser-linux-x64
+            host: linux-x64
             runner: ubuntu-24.04
             rid: linux-x64
-          - host: linux-arm64
+          - &browser-linux-arm64
+            host: linux-arm64
             runner: ubuntu-24.04-arm
             rid: linux-arm64
-          - host: macos-arm64
+          - &browser-macos-arm64
+            host: macos-arm64
             runner: macos-15
             rid: osx-arm64
-          - host: windows-x64
+          - &browser-windows-x64
+            host: windows-x64
             runner: windows-2025
             rid: win-x64
-          - host: windows-arm64
+          - &browser-windows-arm64
+            host: windows-arm64
             runner: windows-11-vs2026-arm
             rid: win-arm64
-          - group: applications
-            kinds: command command-runs worker wit issue89-method-group issue89-finalization issue89-static-roots
-          - group: page
-            kinds: page hosts timezone shim
           # The longest fixture, four variants in three browsers: a job for each profile.
           - group: behavior-debug
             kinds: behavior
@@ -1267,19 +1258,9 @@ jobs:
           - group: behavior-release
             kinds: behavior
             profiles: Release
-          # The command and worker fixtures again, split: the applications group runs them with the default,
-          # unsplit build.
-          - group: code-splitting
-            kinds: split islands command worker
-            properties: --property NetWasmCodeSplitting=true
-          # A piece shares the main module's memory and calls its collector across the module boundary (NetWasmGen's
-          # store barrier, an allocation, a collection): the split fixture under each collector.
-          - group: code-splitting-collectors
-            kinds: split
-            properties: --property NetWasmCodeSplitting=true --collectors Compact NetWasm NetWasmGen
     runs-on: ${{ matrix.runner }}
     name: Browser / ${{ matrix.host }} / ${{ matrix.group }}
-    steps:
+    steps: &browser-steps
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Install .NET SDK
@@ -1353,10 +1334,56 @@ jobs:
             ${{ runner.temp }}/code-splitting-node/*/code-splitting/*.stderr
           if-no-files-found: ignore
 
+  # The browser jobs that take minutes. GitHub starts waiting jobs in no useful order, and a long one that starts last
+  # ends the run late: these wait for an early job, so the machines take the long ones first. They need nothing of
+  # DoomSharp and run whatever its result.
+  browser-hosts-short:
+    needs: [impact, verify-packages, doomsharp]
+    if: ${{ !cancelled() && needs.impact.outputs.scope == 'full' && needs.verify-packages.result == 'success' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64]
+        group: [applications, page, code-splitting, code-splitting-collectors]
+        # A collector's code is the same Wasm on every host: one host runs the split fixture under each of them.
+        exclude:
+          - host: linux-arm64
+            group: code-splitting-collectors
+          - host: macos-arm64
+            group: code-splitting-collectors
+          - host: windows-x64
+            group: code-splitting-collectors
+          - host: windows-arm64
+            group: code-splitting-collectors
+        include:
+          - *browser-linux-x64
+          - *browser-linux-arm64
+          - *browser-macos-arm64
+          - *browser-windows-x64
+          - *browser-windows-arm64
+          - group: applications
+            kinds: command command-runs worker wit issue89-method-group issue89-finalization issue89-static-roots
+          - group: page
+            kinds: page hosts timezone shim
+          # The command and worker fixtures again, split: the applications group runs them with the default,
+          # unsplit build.
+          - group: code-splitting
+            kinds: split islands command worker
+            properties: --property NetWasmCodeSplitting=true
+          # A piece shares the main module's memory and calls its collector across the module boundary (NetWasmGen's
+          # store barrier, an allocation, a collection): the split fixture under each collector.
+          - group: code-splitting-collectors
+            kinds: split
+            properties: --property NetWasmCodeSplitting=true --collectors Compact NetWasm NetWasmGen
+    runs-on: ${{ matrix.runner }}
+    name: Browser / ${{ matrix.host }} / ${{ matrix.group }}
+    steps: *browser-steps
+
   ci:
     name: CI
     if: always()
-    needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, host-tools-repeat, verify-packages, runtime-pack-hosts, loaded-compiler, browser-hosts, doomsharp, open-source-suts, library-suites]
+    needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, host-tools-repeat, verify-packages, runtime-pack-hosts, loaded-compiler, browser-hosts, browser-hosts-short, doomsharp, open-source-suts, library-suites]
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -1389,6 +1416,7 @@ jobs:
           RUNTIME_PACK_HOSTS_RESULT: ${{ needs.runtime-pack-hosts.result }}
           LOADED_COMPILER_RESULT: ${{ needs.loaded-compiler.result }}
           BROWSER_HOSTS_RESULT: ${{ needs.browser-hosts.result }}
+          BROWSER_HOSTS_SHORT_RESULT: ${{ needs.browser-hosts-short.result }}
           DOOMSHARP_RESULT: ${{ needs.doomsharp.result }}
           OPEN_SOURCE_SUTS_RESULT: ${{ needs.open-source-suts.result }}
           LIBRARY_SUITES_RESULT: ${{ needs.library-suites.result }}
@@ -1409,6 +1437,7 @@ jobs:
             --runtime-pack-hosts "$RUNTIME_PACK_HOSTS_RESULT" \
             --loaded-compiler "$LOADED_COMPILER_RESULT" \
             --browser-hosts "$BROWSER_HOSTS_RESULT" \
+            --browser-hosts-short "$BROWSER_HOSTS_SHORT_RESULT" \
             --doomsharp "$DOOMSHARP_RESULT" \
             --open-source-suts "$OPEN_SOURCE_SUTS_RESULT" \
             --library-suites "$LIBRARY_SUITES_RESULT"
