@@ -970,9 +970,8 @@ jobs:
   # is not found quickly, the loaded compiler is turned off on that system; the job is never loosened. The same holds for the
   # edits that need no build, which the packages part makes and the classes part tests on Linux and macOS.
   loaded-compiler:
-    # After the long jobs: see browser-hosts-short.
-    needs: [impact, verify-packages, open-source-suts]
-    if: ${{ !cancelled() && needs.impact.outputs.scope == 'full' && needs.verify-packages.result == 'success' }}
+    needs: [impact, verify-packages]
+    if: needs.impact.outputs.scope == 'full'
     name: Loaded compiler / ${{ matrix.host }} / ${{ matrix.part }}
     runs-on: ${{ matrix.runner }}
     # The scripts limit each command, and say which one took too long.
@@ -1371,8 +1370,8 @@ jobs:
           if-no-files-found: ignore
 
   # The browser jobs that take minutes. GitHub starts waiting jobs in no useful order, and a long one that starts last
-  # ends the run late: these, the loaded compiler's and the runtime pack's wait for a job that ends after the compiler
-  # tests are built, so the machines take the long ones first. They need nothing of it and run whatever its result.
+  # ends the run late: these and the runtime pack's wait for a job that ends after the compiler tests are built, so the
+  # machines take the long ones first. They need nothing of it and run whatever its result.
   browser-hosts-short:
     needs: [impact, verify-packages, open-source-suts]
     if: ${{ !cancelled() && needs.impact.outputs.scope == 'full' && needs.verify-packages.result == 'success' }}

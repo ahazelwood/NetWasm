@@ -221,7 +221,7 @@ class CiResultTests(unittest.TestCase):
         passed.update({"docs": "skipped", "ci-infrastructure": "skipped"})
         RESULTS.verify("full", passed)
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        for name in ("runtime-pack-hosts", "loaded-compiler", "browser-hosts-short"):
+        for name in ("runtime-pack-hosts", "browser-hosts-short"):
             for result in ("failure", "cancelled", "skipped"):
                 with self.subTest(name=name, result=result), self.assertRaises(ValueError):
                     RESULTS.verify("full", {**passed, name: result})
