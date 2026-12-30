@@ -119,6 +119,26 @@ class WorkflowTests(unittest.TestCase):
         receipt = validation[validation.index("  qualification:\n"):]
         self.assertIn("host-tools-repeat", re.search(r"needs: \[(.*)\]", receipt).group(1))
 
+    def test_only_ci_takes_kept_emscripten_libraries_and_every_job_names_them_alike(self):
+        workflows = {path.name: path.read_text(encoding="utf-8") for path in (ROOT / ".github" / "workflows").glob("*.yml")}
+        cached = {name: re.findall(r"^      - (.+\n(?:(?:        .*)?\n)+)", text, re.M) for name, text in workflows.items()}
+        cached = {name: [step for step in steps if "actions/cache" in step] for name, steps in cached.items()}
+        self.assertEqual({"ci.yml": 3, "compiler-tests.yml": 1}, {name: len(steps) for name, steps in cached.items() if steps})
+        steps = [step for found in cached.values() for step in found]
+        self.assertEqual(4, sum(text.count("actions/cache") for text in workflows.values()))
+        for step in steps:
+            # A release calls Validation, and Validation the compiler tests: github.workflow names the first of them.
+            self.assertRegex(step, r"\n        if: github\.workflow == 'CI'")
+            self.assertRegex(step, r"uses: actions/cache/(restore|save)@[0-9a-f]{40} # v")
+        self.assertEqual(1, sum("actions/cache/save@" in step for step in steps))
+        self.assertEqual(1, len({step[step.index("          path: |"):].strip() for step in steps}))
+        # What decides which libraries are built, and from what, is in the key. No other key may match.
+        for name in ("eng/toolchain.json", "eng/prepare-emscripten-system-libraries.sh",
+                     "src/NetWasm.Runtime.Pack/runtime/runtime-policy.json"):
+            self.assertTrue((ROOT / name).is_file(), name)
+            self.assertIn(f"'{name}'", steps[0])
+        self.assertNotIn("restore-keys", "".join(steps))
+
     def test_an_installation_that_may_fail_is_tried_again_by_a_step_that_may_not(self):
         steps = re.findall(r"^      - (.+\n(?:(?:        .*)?\n)+)", self.ci, re.M)
         lenient = [index for index, step in enumerate(steps)
