@@ -798,8 +798,9 @@ jobs:
           retention-days: 14
 
   runtime-pack-hosts:
-    needs: [impact, verify-packages]
-    if: needs.impact.outputs.scope == 'full'
+    # After the long jobs: see browser-hosts-short.
+    needs: [impact, verify-packages, open-source-suts]
+    if: ${{ !cancelled() && needs.impact.outputs.scope == 'full' && needs.verify-packages.result == 'success' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -969,8 +970,9 @@ jobs:
   # is not found quickly, the loaded compiler is turned off on that system; the job is never loosened. The same holds for the
   # edits that need no build, which the packages part makes and the classes part tests on Linux and macOS.
   loaded-compiler:
-    needs: [impact, verify-packages]
-    if: needs.impact.outputs.scope == 'full'
+    # After the long jobs: see browser-hosts-short.
+    needs: [impact, verify-packages, open-source-suts]
+    if: ${{ !cancelled() && needs.impact.outputs.scope == 'full' && needs.verify-packages.result == 'success' }}
     name: Loaded compiler / ${{ matrix.host }} / ${{ matrix.part }}
     runs-on: ${{ matrix.runner }}
     # The scripts limit each command, and say which one took too long.
@@ -1151,8 +1153,9 @@ jobs:
   # Open-source packages as published, each pinned to the version it was tested
   # with, built from the candidate packages: every program must print what
   # desktop .NET prints, on wasm32 and wasm64, in Debug and Release. The
-  # other cells build every one at O3, whose compiler output O1 and O2 share; the
+  # O3 jobs build every one at O3, whose compiler output O1 and O2 share; the
   # defaults (O0 in Debug, Oz in Release) would not show a break there.
+  # The jobs that wait for this one are those that take minutes: see browser-hosts-short.
   open-source-suts:
     needs: [impact, verify-packages]
     if: needs.impact.outputs.scope == 'full'
@@ -1163,13 +1166,8 @@ jobs:
       matrix:
         include:
           - cell: default
-          # O3 takes the compiler longest: a job for each target.
-          - cell: O3 wasm32
-            options: --optimization O3 --target wasm32
-          - cell: O3 wasm64
-            options: --optimization O3 --target wasm64
     name: Open-source systems / desktop parity (${{ matrix.cell }})
-    steps:
+    steps: &open-source-steps
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Install .NET SDK
@@ -1197,12 +1195,29 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: open-source-suts-logs-${{ strategy.job-index }}
+          name: ${{ github.job }}-logs-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/open-source-suts/*/*/build*.log
             ${{ runner.temp }}/open-source-suts/*/*/run*.log
           if-no-files-found: ignore
           retention-days: 14
+
+  # O3 takes the compiler longest: a job for each target.
+  open-source-suts-o3:
+    needs: [impact, verify-packages]
+    if: needs.impact.outputs.scope == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cell: O3 wasm32
+            options: --optimization O3 --target wasm32
+          - cell: O3 wasm64
+            options: --optimization O3 --target wasm64
+    name: Open-source systems / desktop parity (${{ matrix.cell }})
+    steps: *open-source-steps
 
   library-suites:
     needs: [impact, verify-packages]
@@ -1356,10 +1371,10 @@ jobs:
           if-no-files-found: ignore
 
   # The browser jobs that take minutes. GitHub starts waiting jobs in no useful order, and a long one that starts last
-  # ends the run late: these wait for an early job, so the machines take the long ones first. They need nothing of
-  # DoomSharp and run whatever its result.
+  # ends the run late: these, the loaded compiler's and the runtime pack's wait for a job that ends after the compiler
+  # tests are built, so the machines take the long ones first. They need nothing of it and run whatever its result.
   browser-hosts-short:
-    needs: [impact, verify-packages, doomsharp]
+    needs: [impact, verify-packages, open-source-suts]
     if: ${{ !cancelled() && needs.impact.outputs.scope == 'full' && needs.verify-packages.result == 'success' }}
     timeout-minutes: 60
     strategy:
@@ -1401,7 +1416,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, host-tools-repeat, verify-packages, runtime-pack-hosts, loaded-compiler, browser-hosts, browser-hosts-short, doomsharp, open-source-suts, library-suites]
+    needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, host-tools-repeat, verify-packages, runtime-pack-hosts, loaded-compiler, browser-hosts, browser-hosts-short, doomsharp, open-source-suts, open-source-suts-o3, library-suites]
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -1437,6 +1452,7 @@ jobs:
           BROWSER_HOSTS_SHORT_RESULT: ${{ needs.browser-hosts-short.result }}
           DOOMSHARP_RESULT: ${{ needs.doomsharp.result }}
           OPEN_SOURCE_SUTS_RESULT: ${{ needs.open-source-suts.result }}
+          OPEN_SOURCE_SUTS_O3_RESULT: ${{ needs.open-source-suts-o3.result }}
           LIBRARY_SUITES_RESULT: ${{ needs.library-suites.result }}
         run: |
           python3 eng/verify-ci-results.py \
@@ -1458,6 +1474,7 @@ jobs:
             --browser-hosts-short "$BROWSER_HOSTS_SHORT_RESULT" \
             --doomsharp "$DOOMSHARP_RESULT" \
             --open-source-suts "$OPEN_SOURCE_SUTS_RESULT" \
+            --open-source-suts-o3 "$OPEN_SOURCE_SUTS_O3_RESULT" \
             --library-suites "$LIBRARY_SUITES_RESULT"
       - name: Create exact-tree qualification receipt
         if: github.event_name == 'pull_request' && needs.impact.outputs.scope == 'full'

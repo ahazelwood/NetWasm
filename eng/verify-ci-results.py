@@ -27,6 +27,7 @@ GATES = (
     "browser-hosts-short",
     "doomsharp",
     "open-source-suts",
+    "open-source-suts-o3",
     "library-suites",
 )
 
@@ -52,6 +53,7 @@ def verify(scope: str, results: dict[str, str]) -> None:
             "browser-hosts-short": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
+            "open-source-suts-o3": "skipped",
             "library-suites": "skipped",
         }
     elif scope == "ci":
@@ -72,6 +74,7 @@ def verify(scope: str, results: dict[str, str]) -> None:
             "browser-hosts-short": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
+            "open-source-suts-o3": "skipped",
             "library-suites": "skipped",
         }
     elif scope == "full":
@@ -92,6 +95,7 @@ def verify(scope: str, results: dict[str, str]) -> None:
             "browser-hosts-short": "success",
             "doomsharp": "success",
             "open-source-suts": "success",
+            "open-source-suts-o3": "success",
             "library-suites": "success",
         }
     elif scope == "reuse":
@@ -112,6 +116,7 @@ def verify(scope: str, results: dict[str, str]) -> None:
             "browser-hosts-short": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
+            "open-source-suts-o3": "skipped",
             "library-suites": "skipped",
         }
     else:
