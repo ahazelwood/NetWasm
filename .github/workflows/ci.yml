@@ -277,9 +277,10 @@ jobs:
           if [[ "${{ matrix.project-lane }}" == runtime-pack ]]; then
             project=tests/NetWasm.Runtime.Pack.Tests/NetWasm.Runtime.Pack.Tests.csproj
             progress "Build the tests"
-            dotnet build "$project" -c Release --no-restore --disable-build-servers --nologo
+            # The remaining projects job analyzes what these build but the tests, which turn the analyzers on again.
+            RunAnalyzers=false dotnet build "$project" -c Release --no-restore --disable-build-servers --nologo
             # The framework's facades, which fixtures compile against where a build has made them.
-            dotnet build src/NetWasm.App.Ref/NetWasm.App.Ref.csproj -c Release --no-restore --disable-build-servers --nologo
+            RunAnalyzers=false dotnet build src/NetWasm.App.Ref/NetWasm.App.Ref.csproj -c Release --no-restore --disable-build-servers --nologo
             progress "Run the tests"
             listing="$RUNNER_TEMP/runtime-pack-tests.list"
             dotnet test "$project" -c Release --no-build --no-restore \
