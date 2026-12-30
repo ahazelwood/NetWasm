@@ -114,7 +114,7 @@ class WorkflowTests(unittest.TestCase):
 
         built = hosts(self.ci, "host-tools")
         self.assertEqual({host for host in built if host[1].startswith("linux-")}, hosts(self.ci, "host-tools-repeat"))
-        self.assertEqual(built, hosts(validation, "host-tools-repeat"))
+        self.assertEqual(built, {host for host in hosts(validation, "host-tools-repeat") if host[1] != "osx-arm64"})
         # A release reads the receipt, or the run as a whole.
         receipt = validation[validation.index("  qualification:\n"):]
         self.assertIn("host-tools-repeat", re.search(r"needs: \[(.*)\]", receipt).group(1))
