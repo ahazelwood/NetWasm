@@ -354,7 +354,9 @@ jobs:
           DOTNET_DbgEnableMiniDump: 1
           DOTNET_EnableCrashReportOnly: 1
           DOTNET_DbgMiniDumpName: ${{ runner.temp }}/compiler-test-results/crash-%e-%p
+          NETWASM_PROCESS_TIMES: ${{ runner.temp }}/compiler-test-results/process-times.tsv
         run: |
+          mkdir -p "$RUNNER_TEMP/compiler-test-results"
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           export PATH="$RUNNER_TEMP/emsdk/upstream/bin:$PATH"
           if [[ -n "$CORPUS_PROFILE" ]]; then
@@ -437,6 +439,7 @@ jobs:
           path: |
             ${{ runner.temp }}/compiler-test-results/*.trx
             ${{ runner.temp }}/compiler-test-results/*.crashreport.json
+            ${{ runner.temp }}/compiler-test-results/process-times.tsv
           if-no-files-found: warn
           retention-days: 14
       - name: Retain compiler test coverage

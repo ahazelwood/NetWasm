@@ -24,6 +24,7 @@ internal sealed class QualifiedProcessRunner : IQualifiedProcessRunner
             throw new ArgumentOutOfRangeException(nameof(request));
         }
         cancellationToken.ThrowIfCancellationRequested();
+        using var time = new ProcessTime(request);
 
         var start = new ProcessStartInfo(request.FileName)
         {
@@ -263,4 +264,22 @@ internal sealed class QualifiedProcessRunner : IQualifiedProcessRunner
         string StandardOutput,
         string StandardError,
         string? Failure);
+
+    // Measurement only: a line for each process a test runs.
+    private sealed class ProcessTime(QualifiedProcessRequest request) : IDisposable
+    {
+        private static readonly object Gate = new();
+        private static readonly string? Destination = Environment.GetEnvironmentVariable("NETWASM_PROCESS_TIMES");
+        private readonly long _start = Stopwatch.GetTimestamp();
+
+        public void Dispose()
+        {
+            if (string.IsNullOrEmpty(Destination)) return;
+            var script = request.Arguments.FirstOrDefault(static argument => argument.Contains('/', StringComparison.Ordinal)) ?? "";
+            var seconds = Stopwatch.GetElapsedTime(_start).TotalSeconds.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
+            var line = string.Join('\t', seconds, Path.GetFileName(request.FileName), request.Arguments.FirstOrDefault() is { } first ? Path.GetFileName(first) : "",
+                Path.GetFileName(script), TestContext.Current.Test?.TestDisplayName ?? "") + "\n";
+            lock (Gate) File.AppendAllText(Destination, line);
+        }
+    }
 }
