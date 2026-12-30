@@ -31,7 +31,7 @@ sys.exit(int(code))
 
 
 class InstallPlaywrightBrowsersTests(unittest.TestCase):
-    def install(self, npm: str, browsers: str, *, seconds: float = 30, wait: float = 0):
+    def install(self, npm: str, browsers: str, *, seconds: tuple[float, float] = (30, 30), wait: float = 0):
         with tempfile.TemporaryDirectory() as directory:
             notes = Path(directory) / "notes.txt"
             commands = tuple((sys.executable, "-c", COMMAND, str(notes), name, codes)
@@ -63,8 +63,17 @@ class InstallPlaywrightBrowsersTests(unittest.TestCase):
                 self.assertEqual(("chromium", "firefox", "webkit"), browsers[-3:])
 
     def test_an_attempt_that_hangs_is_ended_with_what_it_started(self):
-        code, notes = self.install("0", "hang,0", seconds=2, wait=3.5)
+        code, notes = self.install("0", "hang,0", seconds=(2, 30), wait=3.5)
         self.assertEqual((0, ["npm", "browsers", "npm", "browsers"]), (code, notes))
+
+    def test_the_second_attempt_has_its_own_longer_limit(self):
+        first, second = MODULE.ATTEMPT_SECONDS
+        self.assertLess(first, second)
+        given = []
+        with mock.patch.multiple(MODULE, attempt=lambda seconds: given.append(seconds), free_the_package_lock=mock.Mock()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(1, MODULE.main())
+        self.assertEqual([first, second], given)
 
 
 if __name__ == "__main__":

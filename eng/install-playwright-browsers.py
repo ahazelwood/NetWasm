@@ -7,7 +7,9 @@
 On Windows Server the only one is Media Foundation, a Windows feature that takes two to three minutes to install where
 all the browsers take half a minute. The fixtures play no media, and a browser that cannot start without it fails them.
 
-A stalled apt mirror can hold an install for as long as a job may run, so each attempt has its own limit.
+A stalled apt mirror can hold an install for as long as a job may run, so each attempt has its own limit. The first one's
+is short: an install takes one to three minutes, and a new attempt is over a stall sooner than waiting is. The second one's
+is long, for a mirror that is slow and not stalled.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-ATTEMPT_SECONDS = 12 * 60
+ATTEMPT_SECONDS = (5 * 60, 12 * 60)
 
 
 def commands(system: str) -> tuple[tuple[str, ...], ...]:
@@ -78,12 +80,13 @@ def free_the_package_lock() -> None:
 
 
 def main() -> int:
-    if attempt(ATTEMPT_SECONDS):
+    first, second = ATTEMPT_SECONDS
+    if attempt(first):
         return 0
     print("Trying to install the browsers once more.", flush=True)
     if sys.platform == "linux":
         free_the_package_lock()
-    return 0 if attempt(ATTEMPT_SECONDS) else 1
+    return 0 if attempt(second) else 1
 
 
 if __name__ == "__main__":
