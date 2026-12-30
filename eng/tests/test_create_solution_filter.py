@@ -74,8 +74,10 @@ class WorkflowTests(unittest.TestCase):
 
     def test_the_companions_job_builds_and_tests_what_it_is_given(self):
         workflow = (ROOT / ".github" / "workflows" / "compiler-tests.yml").read_text(encoding="utf-8")
-        self.assertIn('for companion in $COMPANIONS; do\n            dotnet restore "$companion"', workflow)
-        self.assertIn('for project in $COMPANIONS; do\n            dotnet restore "$project"', workflow)
+        self.assertIn('for companion in $COMPANIONS; do\n            progress "Build $(basename "$companion" .csproj)"\n'
+                      '            dotnet restore "$companion"', workflow)
+        self.assertIn('for project in $COMPANIONS; do\n            progress "Test $(basename "$project" .csproj)"\n'
+                      '            dotnet restore "$project"', workflow)
         self.assertEqual(2, workflow.count("COMPANIONS: ${{ inputs.companions }}"))
 
     def test_the_jobs_that_test_the_projects_analyze_them(self):

@@ -67,6 +67,10 @@ on:
         type: string
         required: true
 
+env:
+  # What a Python script says shows at once, not when it ends.
+  PYTHONUNBUFFERED: 1
+
 jobs:
   # Every shard tests the same binaries, so they are built once.
   build:
@@ -195,6 +199,10 @@ jobs:
           fi
           NETWASM_NODE_PATH="$(command -v node)"
           export NETWASM_NODE_PATH
+          source eng/progress.sh
+          read -ra companions <<< "$COMPANIONS"
+          progress_start "Compiler test binaries" "$(( 4 + ${#companions[@]} ))"
+          progress "Prepare the tools and the runtime pack"
           npm ci --ignore-scripts --no-audit --no-fund
           bash eng/verify-toolchain.sh
           # The build below finds them ready.
@@ -204,18 +212,22 @@ jobs:
           project=tests/NetWasm.Compiler.Tests/NetWasm.Compiler.Tests.csproj
           corelib_project=src/NetWasm.CoreLib/NetWasm.CoreLib.csproj
           timezone_project=tools/NetWasm.TimeZones/NetWasm.TimeZones.csproj
+          progress "Restore"
           dotnet restore "$project" --disable-build-servers --nologo
           dotnet restore "$corelib_project" --disable-build-servers --nologo
           dotnet restore "$timezone_project" --disable-build-servers --nologo
           wait "$native_libraries"
+          progress "Build the compiler tests"
           dotnet build "$project" -c Release --no-restore \
             --disable-build-servers --nologo
+          progress "Build CoreLib and the time zones"
           dotnet build "$corelib_project" -c Release --no-restore \
             --disable-build-servers --nologo
           dotnet build "$timezone_project" -c Release --no-restore \
             --disable-build-servers --nologo
           bash eng/prepare-timezone-test-asset.sh artifacts/timezone-assets
           for companion in $COMPANIONS; do
+            progress "Build $(basename "$companion" .csproj)"
             dotnet restore "$companion" --disable-build-servers --nologo
             dotnet build "$companion" -c Release --no-restore --disable-build-servers --nologo
           done
@@ -260,11 +272,16 @@ jobs:
           COMPANIONS: ${{ inputs.companions }}
         run: |
           bash eng/compiler-test-binaries.sh unpack "$RUNNER_TEMP/compiler-test-binaries/compiler-test-binaries.tar.zst"
+          source eng/progress.sh
+          read -ra companions <<< "$COMPANIONS"
+          progress_start "Compiler companions" "${#companions[@]}"
           failed=()
           # One after the other, each with the whole machine; a failure does not hide what the next one says.
           for project in $COMPANIONS; do
+            progress "Test $(basename "$project" .csproj)"
             dotnet restore "$project" --disable-build-servers --nologo
-            dotnet test "$project" -c Release --no-build --no-restore --disable-build-servers --nologo \
+            python3 eng/run-tests-with-progress.py -- \
+              dotnet test "$project" -c Release --no-build --no-restore --disable-build-servers --nologo \
               --filter 'Category!=Performance' --blame-hang-timeout 20m --blame-hang-dump-type none || failed+=("$project")
           done
           if (( ${#failed[@]} > 0 )); then
@@ -383,7 +400,8 @@ jobs:
             # told to wait: a host stopped sooner leaves its modules' hits out of the report.
             export VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=60000
           fi
-          dotnet test "$project" -c Release --no-build --no-restore \
+          python3 eng/run-tests-with-progress.py --listing "$listing" --plan "$plan" -- \
+            dotnet test "$project" -c Release --no-build --no-restore \
             --disable-build-servers --nologo --settings "$settings" \
             --blame-hang-timeout 45m --blame-hang-dump-type none \
             --results-directory "$RUNNER_TEMP/compiler-test-results" \
