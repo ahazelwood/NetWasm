@@ -7,16 +7,19 @@ name: Coverage
 # running the validation's lanes. The release workflow runs both for a preview
 # tag. A push to a validate/** branch runs it (with CI and the validation) before
 # the branch's pull request is opened, and it can be started by hand on any ref.
+# On a validate/** branch CI starts it (ci.yml, start-rounds) once it has passed.
 
 on:
-  push:
-    branches: ['validate/**']
   workflow_dispatch:
     inputs:
       ref:
         description: Commit, branch or tag to test; empty tests the selected ref.
         type: string
         default: ''
+      branch-round:
+        description: A round of a branch still being worked on, which its next push cancels.
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       ref:
@@ -28,10 +31,10 @@ permissions:
   contents: read
   actions: read
 
-# A push to a validate/** branch cancels the round of the push before it, as CI does. Any other run has a group of its
-# own: a release's, which calls this workflow, and one started by hand.
+# The next push to a validate/** branch cancels the round CI started for it: ci.yml has a job in the same group. Any other
+# run has a group of its own: a release's, which calls this workflow, and one started by hand.
 concurrency:
-  group: coverage-${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/validate/') && github.ref || github.run_id }}
+  group: coverage-${{ inputs.branch-round && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
