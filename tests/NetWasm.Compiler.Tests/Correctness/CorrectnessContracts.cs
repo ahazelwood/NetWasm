@@ -163,9 +163,13 @@ internal sealed record CorpusFixture(
     public string? SameSourceReason { get; init; } =
         "The fixture exercises NetWasm.CoreLib or runtime-specific behavior.";
 
-    public FinalWasmOptimization Optimization { get; init; } =
-        TestOptimization.Default;
+    private readonly FinalWasmOptimization? _optimization;
 
+    public FinalWasmOptimization Optimization
+    {
+        get => _optimization ?? TestOptimization.Default;
+        init => _optimization = value;
+    }
 
     public string EntryType => $"{Namespace}.EntryPoint";
 }

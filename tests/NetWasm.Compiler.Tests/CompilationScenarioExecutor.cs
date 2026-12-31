@@ -40,8 +40,12 @@ internal sealed record CompilationScenario(
     // Feature switches the compiler folds, as the SDK passes them.
     internal ImmutableDictionary<string, bool> FeatureSwitches { get; init; } = ImmutableDictionary<string, bool>.Empty;
     internal bool EmitPortablePdb { get; init; }
-    internal FinalWasmOptimization Optimization { get; init; } =
-        TestOptimization.Default;
+    private readonly FinalWasmOptimization? _optimization;
+    internal FinalWasmOptimization Optimization
+    {
+        get => _optimization ?? TestOptimization.Default;
+        init => _optimization = value;
+    }
     internal WasmOptimizationOverrides? OptimizationOverrides { get; init; }
     internal bool LoadStackTraceSymbols { get; init; } = true;
     internal int EntryInvocationCount { get; init; } = 1;

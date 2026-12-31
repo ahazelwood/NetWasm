@@ -43,6 +43,10 @@ on:
         description: NETWASM_TEST_OPTIMIZATION, the preset of every fixture and scenario that names none; empty is Oz.
         type: string
         default: ''
+      leave-out-named-levels:
+        description: Leave out the test cases that name their own level, which run the same at every NETWASM_TEST_OPTIMIZATION.
+        type: boolean
+        default: false
       gc-stress:
         description: Collect before every allocation on the linked runtime (NETWASM_CORPUS_GC_STRESS).
         type: boolean
@@ -312,6 +316,7 @@ jobs:
           CORPUS_COLLECTOR: ${{ inputs.collector }}
           GC_STRESS: ${{ inputs.gc-stress }}
           COMPILED_UNITS: ${{ inputs.compiled-units }}
+          LEAVE_OUT_NAMED_LEVELS: ${{ inputs.leave-out-named-levels }}
           TEST_OPTIMIZATION: ${{ inputs.optimization }}
           TEST_CLASSES: ${{ inputs.classes }}
           END_TO_END: ${{ inputs.end-to-end }}
@@ -361,6 +366,9 @@ jobs:
           fi
           if [[ -n "$TEST_CLASSES" ]]; then
             selection=(--classes "$TEST_CLASSES")
+          fi
+          if [[ "$LEAVE_OUT_NAMED_LEVELS" == true ]]; then
+            selection+=(--leave-out-named-levels)
           fi
           settings="$RUNNER_TEMP/compiler-test-shard.runsettings"
           python3 eng/create-compiler-test-shard-filter.py "$listing" \
