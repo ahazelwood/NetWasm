@@ -9,8 +9,6 @@ name: Coverage
 # the branch's pull request is opened, and it can be started by hand on any ref.
 
 on:
-  push:
-    branches: ['validate/**']
   workflow_dispatch:
     inputs:
       ref:

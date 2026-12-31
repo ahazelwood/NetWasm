@@ -1,0 +1,2 @@
+NetWasm.Compiler.Tests.LiteralsBeneathCollectionsGcTests
+NetWasm.Compiler.Tests.Correctness.GcStressClassListTests
