@@ -50,6 +50,25 @@ class QualificationRoundTests(unittest.TestCase):
     def test_a_release_calls_the_rounds_as_no_branch_round(self):
         self.assertNotIn("branch-round", read("release.yml"))
 
+    def test_every_shard_of_a_branch_round_looks_for_a_failed_one_first(self):
+        shared = "uses: ./.github/workflows/compiler-tests.yml\n"
+        for name in ("coverage.yml", "validation.yml"):
+            for job, body in jobs(name).items():
+                # A call that only builds has no shards.
+                if shared in body and "      build-only: true\n" not in body:
+                    with self.subTest(name, job=job):
+                        self.assertIn("      stop-after-failure: ${{ inputs.branch-round || false }}\n", body)
+        self.assertNotIn("stop-after-failure", read("ci.yml"))
+        shard = jobs("compiler-tests.yml")["shard"]
+        steps = shard[shard.index("    steps:\n"):]
+        self.assertLess(steps.index("id: earlier"), steps.index("- *checkout"))
+        mark = "shard-failed-attempt-${{ github.run_attempt }}"
+        self.assertIn(f"MARK: {mark}\n", steps)
+        self.assertIn(f"name: {mark}\n", steps)
+        # A shard that did not start leaves no mark, and one that cannot ask starts.
+        self.assertIn("if: failure() && inputs.stop-after-failure && steps.earlier.outcome == 'success'\n", steps)
+        self.assertIn("|| marks=0\n", steps)
+
 
 if __name__ == "__main__":
     unittest.main()

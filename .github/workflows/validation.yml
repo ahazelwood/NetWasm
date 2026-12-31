@@ -17,7 +17,7 @@ on:
         type: string
         default: ''
       branch-round:
-        description: A round of a branch still being worked on, which its next push cancels.
+        description: A round of a branch still being worked on. Its next push cancels it, and no shard starts after one has failed.
         type: boolean
         default: false
   workflow_call:
@@ -77,6 +77,7 @@ jobs:
       gc-stress: true
       timeout-minutes: 120
       artifact-prefix: gc-stress-${{ matrix.key }}-timings
+      stop-after-failure: ${{ inputs.branch-round || false }}
 
   # The same differential classes on the linked runtime under each collector,
   # every fixture that names no preset compiled at O3, so the speed
@@ -99,6 +100,7 @@ jobs:
       optimization: O3
       timeout-minutes: 120
       artifact-prefix: speed-preset-${{ matrix.collector }}-timings
+      stop-after-failure: ${{ inputs.branch-round || false }}
 
   # The full suite, every compiler test with each corpus fixture at its declared
   # matrix, on the default backend at O0 and O3; coverage.yml runs it at Oz, the
@@ -121,6 +123,7 @@ jobs:
       optimization: ${{ matrix.optimization }}
       timeout-minutes: 120
       artifact-prefix: full-suite-${{ matrix.optimization }}-timings
+      stop-after-failure: ${{ inputs.branch-round || false }}
 
   # The differential classes at the dev-loop level on the linked runtime: O0
   # under GC stress with Compact.
@@ -148,6 +151,7 @@ jobs:
       gc-stress: ${{ matrix.gc-stress || false }}
       timeout-minutes: 120
       artifact-prefix: optimization-levels-${{ matrix.key }}-timings
+      stop-after-failure: ${{ inputs.branch-round || false }}
 
   # The same differential classes with every corpus request also compiled twice at its own level
   # with compiled units under verification, in stores the shard's requests share: the second
@@ -166,6 +170,7 @@ jobs:
       compiled-units: verify
       timeout-minutes: 120
       artifact-prefix: compiled-units-timings
+      stop-after-failure: ${{ inputs.branch-round || false }}
 
   # What this run tested, written only when every job above passed, so a release of the same source (or one whose git diff
   # from it changes nothing this run tests) reuses this run: eng/ci-qualification.py find-run, in release.yml.

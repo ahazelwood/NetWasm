@@ -66,6 +66,10 @@ on:
         description: Prefix of each shard's TRX artifact.
         type: string
         required: true
+      stop-after-failure:
+        description: Start no further shard of the run once one has failed. Those that run already finish.
+        type: boolean
+        default: false
 
 jobs:
   # Every shard tests the same binaries, so they are built once.
@@ -277,6 +281,22 @@ jobs:
       matrix:
         shard: ${{ fromJSON(inputs.shards) }}
     steps:
+      # The mark is an artifact, which one request finds; the jobs of such a run take several pages. A new attempt looks
+      # for a mark of its own, so running the failed jobs again starts them all.
+      - name: Start nothing after a failed shard
+        id: earlier
+        if: inputs.stop-after-failure
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MARK: shard-failed-attempt-${{ github.run_attempt }}
+        run: |
+          marks="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$MARK" --jq .total_count)" || marks=0
+          if [[ "$marks" != 0 ]]; then
+            echo "::error title=Not started::Another shard of this run has failed. Run the failed jobs again to run this one too."
+            exit 1
+          fi
+
       - *checkout
       - *dotnet
       - *sdks-read
@@ -415,3 +435,19 @@ jobs:
           path: ${{ runner.temp }}/compiler-test-results/*/coverage.json
           if-no-files-found: error
           retention-days: 14
+
+      - name: Write the mark of a failed shard
+        id: mark
+        if: failure() && inputs.stop-after-failure && steps.earlier.outcome == 'success'
+        shell: bash
+        run: echo "${{ matrix.shard }}" > "$RUNNER_TEMP/shard-failed"
+
+      # Two shards can fail at once, and either mark will do.
+      - name: Leave the mark for the shards still to start
+        if: failure() && steps.mark.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: shard-failed-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/shard-failed
+          retention-days: 1

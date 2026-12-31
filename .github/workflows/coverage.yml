@@ -17,7 +17,7 @@ on:
         type: string
         default: ''
       branch-round:
-        description: A round of a branch still being worked on, which its next push cancels.
+        description: A round of a branch still being worked on. Its next push cancels it, and no shard starts after one has failed.
         type: boolean
         default: false
   workflow_call:
@@ -49,6 +49,7 @@ jobs:
       timings: eng/compiler-test-full-durations.json
       timeout-minutes: 120
       artifact-prefix: full-suite-timings
+      stop-after-failure: ${{ inputs.branch-round || false }}
       coverage: true
 
   # Some code of the compiler that stays loaded runs on Windows only. Its tests leave their coverage there, and the merged
