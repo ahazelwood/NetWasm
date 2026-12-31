@@ -8,16 +8,19 @@ name: Validation
 # system. The release workflow runs it for a preview tag. A push
 # to a validate/** branch runs it (with CI and Coverage) before the branch's pull
 # request is opened, and it can be started by hand on any ref.
+# On a validate/** branch CI starts it (ci.yml, start-rounds) once it has passed.
 
 on:
-  push:
-    branches: ['validate/**']
   workflow_dispatch:
     inputs:
       ref:
         description: Commit, branch or tag to validate; empty validates the selected ref.
         type: string
         default: ''
+      branch-round:
+        description: A round of a branch still being worked on. Its next push cancels it, and no shard starts after one has failed.
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       ref:
@@ -28,6 +31,12 @@ on:
 permissions:
   contents: read
   actions: read
+
+# The next push to a validate/** branch cancels the round CI started for it: ci.yml has a job in the same group. Any other
+# run has a group of its own: a release's, which calls this workflow, and one started by hand.
+concurrency:
+  group: validation-${{ inputs.branch-round && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 # Each lane has enough shards that its longest one runs for about an hour at the
 # timings it plans on, about half of the 120-minute limit, so slower runners
@@ -83,6 +92,7 @@ jobs:
       binaries: compiler-test-binaries-validation
       timeout-minutes: 120
       artifact-prefix: gc-stress-${{ matrix.key }}-timings
+      stop-after-failure: ${{ inputs.branch-round || false }}
 
   # The same differential classes on the linked runtime under each collector,
   # every fixture that names no preset compiled at O3, so the speed
@@ -107,6 +117,7 @@ jobs:
       binaries: compiler-test-binaries-validation
       timeout-minutes: 120
       artifact-prefix: speed-preset-${{ matrix.collector }}-timings
+      stop-after-failure: ${{ inputs.branch-round || false }}
 
   # The full suite, every compiler test with each corpus fixture at its declared
   # matrix, on the default backend at O0 and O3; coverage.yml runs it at Oz, the
@@ -139,6 +150,7 @@ jobs:
       binaries: compiler-test-binaries-validation
       timeout-minutes: 120
       artifact-prefix: full-suite-${{ matrix.optimization }}-timings
+      stop-after-failure: ${{ inputs.branch-round || false }}
 
   # The differential classes at the dev-loop level on the linked runtime: O0
   # under GC stress with Compact.
@@ -168,6 +180,7 @@ jobs:
       binaries: compiler-test-binaries-validation
       timeout-minutes: 120
       artifact-prefix: optimization-levels-${{ matrix.key }}-timings
+      stop-after-failure: ${{ inputs.branch-round || false }}
 
   # The same differential classes with every corpus request also compiled twice at its own level
   # with compiled units under verification, in stores the shard's requests share: the second
@@ -188,6 +201,7 @@ jobs:
       binaries: compiler-test-binaries-validation
       timeout-minutes: 120
       artifact-prefix: compiled-units-timings
+      stop-after-failure: ${{ inputs.branch-round || false }}
 
   # Builds each native host package twice and requires the same bytes, on every system. Pull request CI does so on Linux.
   host-tools-repeat:

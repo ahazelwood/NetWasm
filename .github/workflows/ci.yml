@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    # A validate/** branch runs CI and the release preview's validation and
+    # A validate/** branch runs CI and then the release preview's validation and
     # coverage (validation.yml, coverage.yml) on its tree before its pull request
     # is opened. A release/** branch, cut from an earlier release tag and merged
     # into main, runs CI on its tip, which qualifies the tag at that tip
@@ -1502,3 +1502,43 @@ jobs:
           path: ${{ runner.temp }}/ci-qualification.json
           if-no-files-found: error
           retention-days: 14
+
+  # A push to a validate/** branch leaves nothing to learn from the rounds of the push before it: being in their group
+  # cancels them.
+  end-older-rounds:
+    name: End the older ${{ matrix.round }} round
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/validate/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        round: [coverage, validation]
+    concurrency:
+      group: ${{ matrix.round }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Say what ended
+        run: echo "The older ${{ matrix.round }} round of this branch, if one was still running, is cancelled."
+
+  # Coverage and Validation take hours, so they start on a validate/** branch only when CI has passed. They are runs of
+  # their own, whose receipts a release looks for (eng/ci-qualification.py find-run).
+  start-rounds:
+    name: Start Coverage and Validation
+    needs: [ci, end-older-rounds]
+    if: >-
+      ${{ !cancelled() && needs.ci.result == 'success' && needs.end-older-rounds.result == 'success' &&
+          github.event_name == 'push' && startsWith(github.ref, 'refs/heads/validate/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start both on the tested commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for round in coverage validation; do
+            gh workflow run "$round.yml" --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+              -f ref="$GITHUB_SHA" -F branch-round=true
+          done
