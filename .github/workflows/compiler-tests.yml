@@ -59,6 +59,14 @@ on:
         description: Other test projects, separated by spaces, that one more job tests with what the compiler build leaves; empty for none.
         type: string
         default: ''
+      build-only:
+        description: Only build the test binaries, for other calls in the same run to take.
+        type: boolean
+        default: false
+      binaries:
+        description: Artifact with the test binaries that a build-only call of the same run left; empty builds them here.
+        type: string
+        default: ''
       timeout-minutes:
         type: number
         required: true
@@ -68,9 +76,10 @@ on:
         required: true
 
 jobs:
-  # Every shard tests the same binaries, so they are built once.
+  # Every shard tests the same binaries, so they are built once: here, or by a call before this one.
   build:
     name: compiler build
+    if: inputs.binaries == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -269,6 +278,10 @@ jobs:
 
   shard:
     needs: build
+    # A build that was left out does not leave out the tests; one that failed does.
+    if: >-
+      ${{ !cancelled() && !inputs.build-only &&
+          (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.binaries != '')) }}
     name: compiler ${{ matrix.shard }} of ${{ strategy.job-total }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.timeout-minutes }}
@@ -291,7 +304,7 @@ jobs:
       - name: Take the compiler test binaries
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: compiler-test-binaries-${{ inputs.artifact-prefix }}
+          name: ${{ inputs.binaries || format('compiler-test-binaries-{0}', inputs.artifact-prefix) }}
           path: ${{ runner.temp }}/compiler-test-binaries
 
       - name: Prepare compiler test binaries
