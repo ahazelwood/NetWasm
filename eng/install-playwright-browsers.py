@@ -24,7 +24,8 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-ATTEMPT_SECONDS = (5 * 60, 12 * 60)
+# Measurement only: in one job the first attempt runs out of time while it downloads, to see the second one work.
+ATTEMPT_SECONDS = (20 if os.environ.get("GITHUB_JOB") == "javascript-contracts" else 5 * 60, 12 * 60)
 MIRRORS = Path("/etc/apt/apt-mirrors.txt")
 NEAR_MIRROR = "://azure.archive.ubuntu.com/"
 
