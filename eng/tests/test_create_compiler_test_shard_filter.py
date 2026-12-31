@@ -415,6 +415,44 @@ class CompilerTestShardFilterTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Cannot read"):
                 SHARDS.load_class_list(Path(directory) / "missing.txt")
 
+    def test_cases_that_name_their_level_are_left_out_and_nothing_else(self):
+        prefix = "NetWasm.Compiler.Tests."
+        cases = {
+            f"{prefix}A.Named": [f"{prefix}A.Named(optimization: O3)", f"{prefix}A.Named(target: Wasm64, level: Os)"],
+            f"{prefix}A.Quoted": [f'{prefix}A.Quoted(preset: "O1", copies: False)'],
+            f"{prefix}A.Fact": [f"{prefix}A.Fact"],
+            f"{prefix}A.Other": [f"{prefix}A.Other(level: 3)", f"{prefix}A.Other(compressionLevel: None)"],
+            f"{prefix}A.Mixed": [f"{prefix}A.Mixed(optimization: O3)", f"{prefix}A.Mixed(optimization: null)"],
+        }
+
+        kept, left_out = SHARDS.leave_out_named_levels(cases)
+
+        self.assertEqual([f"{prefix}A.Fact", f"{prefix}A.Other", f"{prefix}A.Mixed"], list(kept))
+        self.assertEqual(cases[f"{prefix}A.Mixed"], kept[f"{prefix}A.Mixed"])
+        self.assertEqual(3, left_out)
+        with self.assertRaisesRegex(ValueError, "names its own level"):
+            SHARDS.leave_out_named_levels({"A.Named": ["A.Named(optimization: O3)"]})
+
+    def test_the_guard_in_the_tests_knows_a_named_level_by_the_same_pattern(self):
+        source = (SCRIPT_PATH.parents[1] / "tests/NetWasm.Compiler.Tests/TestOptimization.cs").read_text(encoding="utf-8")
+        pattern = re.search(r'GeneratedRegex\(@"((?:[^"]|"")+)"', source)[1].replace('""', '"')
+        self.assertEqual(SHARDS.NAMED_LEVEL.pattern, pattern)
+
+    def test_only_the_full_suite_at_o3_leaves_named_levels_out(self):
+        workflows = SCRIPT_PATH.parents[1] / ".github/workflows"
+        for name in ("ci.yml", "coverage.yml", "end-to-end-reach.yml", "release.yml"):
+            with self.subTest(name):
+                self.assertNotIn("leave-out-named-levels", (workflows / name).read_text(encoding="utf-8"))
+        validation = (workflows / "validation.yml").read_text(encoding="utf-8")
+        self.assertEqual(1, validation.count("leave-out-named-levels: true"))
+        self.assertRegex(validation, r"- optimization: O3\n +leave-out-named-levels: true\n")
+        self.assertIn("leave-out-named-levels: ${{ matrix.leave-out-named-levels || false }}\n", validation)
+        # Those cases still run: the coverage suite runs every class, at the default level.
+        coverage = (workflows / "coverage.yml").read_text(encoding="utf-8")
+        full = coverage[coverage.index("  full-suite:\n"):coverage.index("  windows:\n")]
+        self.assertNotIn("classes:", full)
+        self.assertNotIn("corpus-profile:", full)
+
     def test_rejects_empty_discovery_and_empty_shards(self):
         with self.assertRaisesRegex(ValueError, "no NetWasm.Compiler.Tests tests"):
             SHARDS.parse_test_cases(["The following Tests are available:"])

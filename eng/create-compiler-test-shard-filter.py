@@ -11,6 +11,7 @@ from typing import Callable
 import json
 import math
 from pathlib import Path
+import re
 import sys
 from urllib.parse import quote
 import xml.etree.ElementTree as ElementTree
@@ -26,6 +27,9 @@ FILTER_SPECIAL_CHARACTERS = frozenset("()&|=!~\\")
 # A case's parentheses, escaped for VSTest, around its arguments in a DisplayName filter.
 CASE_OPEN = "\\("
 CASE_CLOSE = "\\)"
+# A case that names the level it compiles at. TestOptimization.cs has the same pattern and fails such a case if it compiles
+# at the lane's level after all, so a lane at another level runs nothing new with it.
+NAMED_LEVEL = re.compile(r'\b(?:optimization|optimizationLevel|preset|level): "?(?:None|O[0-3sz])\b')
 
 
 @dataclass(frozen=True)
@@ -97,6 +101,23 @@ def select_classes(
             + (f" and {len(missing) - 5} more" if len(missing) > 5 else "")
         )
     return selected
+
+
+def leave_out_named_levels(
+    test_cases: dict[str, list[str]]
+) -> tuple[dict[str, list[str]], int]:
+    """Drops the cases that name their level, and counts them.
+
+    A theory that has other cases as well stays whole: the lane then repeats a few cases, and leaves none out by mistake.
+    """
+    kept = {
+        method_name: cases
+        for method_name, cases in test_cases.items()
+        if not all(NAMED_LEVEL.search(case) for case in cases)
+    }
+    if not kept:
+        raise ValueError("Every selected test names its own level.")
+    return kept, sum(map(len, test_cases.values())) - sum(map(len, kept.values()))
 
 
 def load_timing_weights(
@@ -365,6 +386,8 @@ def main() -> int:
     parser.add_argument("--timings", type=Path)
     # Pull request CI runs a listed tier of classes; the release runs every test.
     parser.add_argument("--classes", type=Path)
+    # A lane that only sets the level of the tests that name none leaves out those that name one.
+    parser.add_argument("--leave-out-named-levels", action="store_true")
     # Other test projects shard the same way by their own namespace.
     parser.add_argument("--namespace", default=TEST_NAMESPACE)
     # The shard's selection, which the run's results are checked against.
@@ -387,6 +410,9 @@ def main() -> int:
         )
         if args.classes is not None:
             test_cases = select_classes(test_cases, load_class_list(args.classes))
+        if args.leave_out_named_levels:
+            test_cases, left_out = leave_out_named_levels(test_cases)
+            print(f"{left_out} cases name their own level and are left out", file=sys.stderr)
         method_counts = Counter({name: len(cases) for name, cases in test_cases.items()})
         weights = None
         case_weights: dict[str, float] | None = None
