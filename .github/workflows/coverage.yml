@@ -28,6 +28,12 @@ permissions:
   contents: read
   actions: read
 
+# A push to a validate/** branch cancels the round of the push before it, as CI does. Any other run has a group of its
+# own: a release's, which calls this workflow, and one started by hand.
+concurrency:
+  group: coverage-${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/validate/') && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # The full suite: every compiler test with each corpus fixture at its declared
   # matrix, which pull request CI narrows to the Fast profile.

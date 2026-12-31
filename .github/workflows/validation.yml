@@ -28,6 +28,12 @@ permissions:
   contents: read
   actions: read
 
+# A push to a validate/** branch cancels the round of the push before it, as CI does. Any other run has a group of its
+# own: a release's, which calls this workflow, and one started by hand.
+concurrency:
+  group: validation-${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/validate/') && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 # Each lane has enough shards that its longest one runs for about an hour at the
 # timings it plans on, about half of the 120-minute limit, so slower runners
 # or growth in the suite do not reach it.
