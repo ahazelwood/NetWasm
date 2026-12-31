@@ -33,6 +33,18 @@ permissions:
 # timings it plans on, about half of the 120-minute limit, so slower runners
 # or growth in the suite do not reach it.
 jobs:
+  # Every lane below tests the same source, so all of them take the binaries of one build.
+  binaries:
+    name: Test binaries
+    uses: ./.github/workflows/compiler-tests.yml
+    with:
+      ref: ${{ inputs.ref }}
+      shards: '[1]'
+      timings: eng/compiler-test-full-durations.json
+      build-only: true
+      timeout-minutes: 120
+      artifact-prefix: validation
+
   # Every class that runs differential fixtures, on the linked runtime with a
   # collection before every allocation, under each collector: a reference the
   # compiler leaves unrooted is freed at once instead of now and then. Under
@@ -40,6 +52,7 @@ jobs:
   # into old memory went through the write barrier.
   gc-stress:
     name: GC stress (${{ matrix.key }})
+    needs: binaries
     strategy:
       fail-fast: false
       matrix:
@@ -67,6 +80,7 @@ jobs:
       corpus-backend: ${{ matrix.corpus-backend }}
       collector: ${{ matrix.collector }}
       gc-stress: true
+      binaries: compiler-test-binaries-validation
       timeout-minutes: 120
       artifact-prefix: gc-stress-${{ matrix.key }}-timings
 
@@ -76,6 +90,7 @@ jobs:
   # corpus and .NET 11's results. O1 and O2 give the same compiler output as O3.
   speed-preset:
     name: Corpus at O3 (${{ matrix.collector }})
+    needs: binaries
     strategy:
       fail-fast: false
       matrix:
@@ -89,6 +104,7 @@ jobs:
       corpus-backend: linked
       collector: ${{ matrix.collector }}
       optimization: O3
+      binaries: compiler-test-binaries-validation
       timeout-minutes: 120
       artifact-prefix: speed-preset-${{ matrix.collector }}-timings
 
@@ -101,6 +117,7 @@ jobs:
   # an hour, so more shards would not shorten the longest one.
   full-suite-levels:
     name: Full suite at ${{ matrix.optimization }}
+    needs: binaries
     strategy:
       fail-fast: false
       matrix:
@@ -111,6 +128,7 @@ jobs:
       shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48]'
       timings: eng/compiler-test-full-durations.json
       optimization: ${{ matrix.optimization }}
+      binaries: compiler-test-binaries-validation
       timeout-minutes: 120
       artifact-prefix: full-suite-${{ matrix.optimization }}-timings
 
@@ -118,6 +136,7 @@ jobs:
   # under GC stress with Compact.
   optimization-levels:
     name: Corpus at ${{ matrix.name }}
+    needs: binaries
     strategy:
       fail-fast: false
       matrix:
@@ -138,6 +157,7 @@ jobs:
       collector: ${{ matrix.collector }}
       optimization: ${{ matrix.optimization }}
       gc-stress: ${{ matrix.gc-stress || false }}
+      binaries: compiler-test-binaries-validation
       timeout-minutes: 120
       artifact-prefix: optimization-levels-${{ matrix.key }}-timings
 
@@ -149,6 +169,7 @@ jobs:
   # compiled-units-timings artifacts it uploads, merged by eng/merge-compiler-test-timings.py).
   compiled-units:
     name: Corpus with compiled units verified
+    needs: binaries
     uses: ./.github/workflows/compiler-tests.yml
     with:
       ref: ${{ inputs.ref }}
@@ -156,6 +177,7 @@ jobs:
       timings: eng/compiler-test-compiled-units-durations.json
       classes: eng/compiler-gc-stress-classes.txt
       compiled-units: verify
+      binaries: compiler-test-binaries-validation
       timeout-minutes: 120
       artifact-prefix: compiled-units-timings
 
